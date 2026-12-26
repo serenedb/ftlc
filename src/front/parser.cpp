@@ -8,6 +8,7 @@ namespace Ftl {
 Program Parser::run() {
     if (has_exc_) init_exceptions();
     install_diag_context();
+    more_units_ = tu_main_lines_ != nullptr;
     while (peek().kind != Tok::Eof) {
         if (tu_main_lines_) {
             if (peek().kind == Tok::Ident && peek().sym == sym_tu_end_) {
@@ -28,6 +29,7 @@ Program Parser::run() {
         if (recoverable()) guarded_top_level();
         else top_level();
     }
+    more_units_ = false;
     lib_prefix_ = false;
     if (debug_env().demand_all && lx_.lib_load) [[unlikely]] {
         Vec<u32> keys;

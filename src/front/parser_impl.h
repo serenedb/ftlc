@@ -3658,6 +3658,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     Expr* wrapper_copy_source(Type* cls, Expr* c, SrcLoc loc);
     Expr* call_function(Expr* w, Vec<Expr*>& args, SrcLoc loc);
     bool build_fn_dispatchers();
+    bool more_units_ = false;
     struct LiveObj {
         Var* v;
         u32 depth;
