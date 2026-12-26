@@ -3234,6 +3234,8 @@ class Parser : TokenCursor, ParseState, SoftState {
     bool tu_var_definition(Var* g, SrcLoc loc, bool no_init);
     bool weak_definition() const;
     bool weak_attr_ahead() const;
+    mutable Vec<usize> weak_attr_at_;
+    mutable usize weak_attrs_seen_ = SIZE_MAX, unit_end_of_ = 0, unit_end_at_ = 0;
     UnorderedMap<const void*, Pair<usize, u32>> weak_unit_;
     bool weak_in_unit(const void* e) const {
         auto it = weak_unit_.find(e);

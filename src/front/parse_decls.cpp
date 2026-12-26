@@ -7104,12 +7104,22 @@ void Parser::add_section(Var* g, u32 s) {
     prog_.section_vars.push_back({g, s - 1});
 }
 bool Parser::weak_attr_ahead() const {
-    for (const LexResult::AttrRec& r : lx_.attrs)
-        if ((r.fn & FnAttr::Weak) && r.at > pos_
-            && none_of(toks_.begin() + pos_, toks_.begin() + r.at,
-                                    [&](const Token& t) { return t.kind == Tok::Ident && t.sym == sym_tu_end_; }))
-            return true;
-    return false;
+    if (weak_attrs_seen_ != lx_.attrs.size()) {
+        weak_attrs_seen_ = lx_.attrs.size();
+        weak_attr_at_.clear();
+        for (const LexResult::AttrRec& r : lx_.attrs)
+            if (r.fn & FnAttr::Weak) weak_attr_at_.push_back(r.at);
+        std::ranges::sort(weak_attr_at_);
+    }
+    auto next = std::ranges::upper_bound(weak_attr_at_, usize(pos_));
+    if (next == weak_attr_at_.end()) return false;
+    if (unit_end_of_ != tu_count_ + 1 || unit_end_at_ < pos_) {
+        unit_end_of_ = tu_count_ + 1;
+        unit_end_at_ = pos_;
+        while (unit_end_at_ < toks_.size() && !(toks_[unit_end_at_].kind == Tok::Ident && toks_[unit_end_at_].sym == sym_tu_end_))
+            ++unit_end_at_;
+    }
+    return *next <= unit_end_at_;
 }
 
 static void clear_initializer(Var* g) {
