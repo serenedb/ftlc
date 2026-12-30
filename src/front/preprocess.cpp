@@ -505,7 +505,7 @@ static bool atomic_builtin_name(StringView n) {
 static bool provided_linux_header(StringView n) {
 #if defined(FTL_OS_LINUX)
     static constexpr StringView names = " linux/input.h linux/input-event-codes.h linux/hidraw.h linux/capability.h"
-        " linux/fiemap.h linux/aio_abi.h linux/mempolicy.h linux/taskstats.h linux/magic.h linux/netlink.h"
+        " linux/fiemap.h linux/aio_abi.h linux/mempolicy.h linux/mman.h linux/taskstats.h linux/magic.h linux/netlink.h"
         " linux/rtnetlink.h linux/if_link.h linux/if_addr.h linux/neighbour.h linux/if.h linux/openat2.h"
         " linux/xattr.h linux/ioctl.h linux/types.h linux/version.h linux/landlock.h sys/xattr.h net/if.h ";
     return listed_word(names, n);

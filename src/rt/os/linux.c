@@ -1007,6 +1007,10 @@ int pthread_setaffinity_np(pthread_t t, unsigned long size, const cpu_set_t* set
 int futimens(int fd, const struct timespec* times) {
   return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_utimensat, fd, 0, (long)times, 0));
 }
+struct cachestat_range { unsigned long long off, len; };
+struct cachestat {
+  unsigned long long nr_cache, nr_dirty, nr_writeback, nr_evicted, nr_recently_evicted;
+};
 int statfs(const char* path, struct statfs* buf) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_statfs, (long)path, (long)buf)); }
 int fstatfs(int fd, struct statfs* buf) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_fstatfs, fd, (long)buf)); }
 int select(int n, fd_set* r, fd_set* w, fd_set* e, struct timeval* tv) {
