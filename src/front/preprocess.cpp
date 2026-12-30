@@ -5511,10 +5511,10 @@ struct Preprocessor {
         u32 sym;
         u32 via;
         String value;
+        u64 active = 0;
     };
     struct FileRead {
         Vec<u32> ctx;
-        Vec<Dep> deps;
         u32 n;
         Vec<u32> own;
     };
@@ -5541,8 +5541,8 @@ struct Preprocessor {
     struct OpenRead {
         UnorderedSet<u32> defined, expanded, unsure;
         IdSet included;
-        Vec<Dep> deps;
-        UnorderedMap<u64, Vec<String>> dep_keys;
+        Vec<u32> deps;
+        UnorderedMap<u64, Vec<u32>> dep_keys;
         u32 n, log_from;
         usize frame, cond;
         Vec<u32> ctx;
@@ -5554,7 +5554,8 @@ struct Preprocessor {
     UnorderedMap<u32, Vec<FileRead>> file_reads;
     Vec<OpenRead> open_reads;
     Vec<u32> read_file{0}, read_parent{0};
-    UnorderedMap<u32, Vec<Dep>> read_deps;
+    Vec<Dep> dep_pool;
+    UnorderedMap<u32, Vec<u32>> read_deps;
     UnorderedMap<u32, Vec<u32>> read_nested, reads_inside;
     Vec<u32> read_guard_sym{0};
     struct Use {
@@ -5617,7 +5618,7 @@ struct Preprocessor {
         for (const Frame& f : frames) g += guarded(f.file);
         return open_ifs.size() - min(g, open_ifs.size());
     }
-    void note_dep(u32 sym, const String& value, u32 via = 0, u32 from = 0) {
+    void note_dep(u32 sym, const String& value, u32 via = 0, u32 from = 0, u32 id = ~0u) {
         u32 d = sym < def_read.size() ? def_read[sym] : 0;
         if (u32 m = d & ~text_bit; m && !via && m != open_reads.back().n && value != "\x01" && value != "\x03")
             if (auto [at, fresh] = used_at.try_emplace(u64{m} << 32 | sym, 0); fresh || used_from[m][at->second].value != value)
@@ -5635,17 +5636,29 @@ struct Preprocessor {
             return seen;
         };
         for (OpenRead& r : open_reads)
-            if (r.unsure.contains(sym)) r.kept = false;
+            if (r.kept && r.unsure.contains(sym)) r.kept = false;
+        bool counter = sym == builtin_syms[BCounter];
         for (usize k = open_reads.size(); k-- > 0;) {
             OpenRead& r = open_reads[k];
+            u64 bit = k < 64 ? u64{1} << k : 0;
+            if (id != ~0u && (dep_pool[id].active & bit)) return;
             u32 o = r.defined.contains(sym) ? ~0u : own(r);
             if (o == ~0u) return;
             bool cond = o && !via && !value.starts_with('\x06');
-            u32 w = cond ? o : via;
-            Vec<String>& noted = r.dep_keys[u64{sym} << 32 | w];
-            String v = sym == builtin_syms[BCounter] ? std::to_string(r.counter) : cond ? "\x06" + value : value;
-            if (std::ranges::contains(noted, v)) return;
-            noted.push_back(v), r.deps.push_back({sym, w, v});
+            if (id == ~0u || counter || !bit) {
+                u32 w = cond ? o : via ? via : r.n;
+                Vec<u32>& noted = r.dep_keys[u64{sym} << 32 | w];
+                String v = counter ? std::to_string(r.counter) : cond ? "\x06" + value : value;
+                if (std::ranges::any_of(noted, [&](u32 i) { return dep_pool[i].value == v; })) return;
+                if (id == ~0u || counter) {
+                    id = u32(dep_pool.size());
+                    dep_pool.push_back({sym, w, std::move(v)});
+                }
+                noted.push_back(id);
+            }
+            dep_pool[id].active |= bit;
+            r.deps.push_back(id);
+            if (cond) id = ~0u;
             if (!via) via = r.n;
         }
     }
@@ -5670,15 +5683,23 @@ struct Preprocessor {
             after_defined = false;
         }
     }
-    String first_value(u32 n, u32 sym) const {
+    UnorderedMap<u64, u32> first_changes;
+    u32 first_change(u32 n, u32 sym) {
+        u64 key = u64{n} << 32 | sym;
+        if (auto old = first_changes.find(key); old != first_changes.end()) return old->second;
         auto it = reads.find(n);
-        for (u32 k = it == reads.end() ? 0 : it->second.first; it != reads.end() && k < it->second.second; ++k)
+        if (it == reads.end()) return ~0u;
+        u32 result = ~0u;
+        for (u32 k = it->second.first; k < it->second.second; ++k) {
             if (const UnitChange& c = read_log[k]; c.kind == 2) {
-                if (String v = first_value(c.read, sym); v != "\x04") return v;
+                result = first_change(c.read, sym);
             } else if (c.kind < 2 && c.sym == sym) {
-                return c.kind ? macro_value(&c.m) : "\x01";
+                result = k;
             }
-        return "\x04";
+            if (result != ~0u) break;
+        }
+        first_changes.emplace(key, result);
+        return result;
     }
     bool branch_guarded(u32 id) const { return id < read_guards.size() && read_guards[id].sym && !read_guards[id].plain; }
     bool nested_hold(u32 n) {
@@ -5705,13 +5726,19 @@ struct Preprocessor {
         const Macro* m = macros.find(sym);
         return m ? m->serial : 0;
     }
-    bool deps_hold(const Vec<Dep>& deps, u32 n) const {
-        return std::ranges::all_of(deps, [&](const Dep& d) {
-            bool cond = d.value.starts_with('\x06'), has = d.via && unit_read_of.of(read_file[d.via]);
-            if (cond ? !has : has && !branch_guarded(read_file[d.via])) return true;
+    bool deps_hold(const Vec<u32>& deps, u32 n) {
+        return std::ranges::all_of(deps, [&](u32 id) {
+            const Dep& d = dep_pool[id];
+            bool cond = d.value.starts_with('\x06');
+            u32 seen = d.via == n ? 0 : unit_read_of.of(read_file[d.via]);
+            if (cond ? !seen : seen == d.via && !branch_guarded(read_file[d.via])) return true;
             String v = d.sym == builtin_syms[BCounter] ? std::to_string(next_counter) : value_of(d.sym);
             StringView want = StringView(d.value).substr(cond);
-            if (want == "\x03") return v == "\x01" || v == first_value(n, d.sym);
+            if (want == "\x03") {
+                if (v == "\x01") return true;
+                u32 k = first_change(n, d.sym);
+                return k != ~0u && read_log[k].kind && v == macro_value(&read_log[k].m);
+            }
             return v == want || (want == "\x02" && v != "\x01");
         });
     }
@@ -5913,7 +5940,11 @@ struct Preprocessor {
         if (!open_reads.empty()) reads_inside[open_reads.back().n].push_back(n);
         have_read(n);
         if (auto d = open_reads.empty() ? read_deps.end() : read_deps.find(n); d != read_deps.end())
-            for (const Dep& e : d->second) note_dep(e.sym, e.value, e.via ? e.via : n, n);
+            for (u32 id : d->second) {
+                const Dep& e = dep_pool[id];
+                if (e.sym == builtin_syms[BCounter]) note_dep(e.sym, {}, e.via, n);
+                else note_dep(e.sym, e.value, e.via, n, id);
+            }
         bool top = cond_now() == 0;
         if (!open_reads.empty() && top) read_nested[open_reads.back().n].push_back(n);
         ++share_stamp;
@@ -5976,9 +6007,10 @@ struct Preprocessor {
         if (d == read_deps.end()) return;
         for (OpenRead& r : open_reads)
             if (r.kept && n < r.n)
-                r.kept = none_of(d->second, [&](const Dep& e) {
+                r.kept = none_of(d->second, [&](u32 id) {
+                    const Dep& e = dep_pool[id];
                     return e.sym != read_guard_sym[n] && (r.defined.contains(e.sym) || defined_in(e.sym, r.n))
-                        && !deps_hold({e}, n);
+                        && !deps_hold({id}, n);
                 });
     }
     bool shared_include(u32 file, u32 twin) {
@@ -6003,7 +6035,7 @@ struct Preprocessor {
         if (!skip && (g || po || bg))
             if (auto it = file_reads.find(id); it != file_reads.end())
                 for (const FileRead& r : it->second)
-                    if (r.ctx == include_ctx && deps_hold(r.deps, r.n) && nested_hold(r.n) && plain_hold(r.n)
+                    if (r.ctx == include_ctx && deps_hold(read_deps.at(r.n), r.n) && nested_hold(r.n) && plain_hold(r.n)
                         && own_hold(r.own)) {
                         same = r.n;
                         break;
@@ -6109,7 +6141,9 @@ struct Preprocessor {
         OpenRead r = std::move(open_reads.back());
         open_reads.pop_back();
         reads[r.n] = {r.log_from, u32(read_log.size())};
-        read_deps[r.n] = r.deps;
+        if (open_reads.size() < 64)
+            for (u32 id : r.deps) dep_pool[id].active &= ~(u64{1} << open_reads.size());
+        read_deps[r.n] = std::move(r.deps);
         Vec<Pair<u32, u32>> net;
         for (const auto& [sym, w] : r.was)
             if (u32 now = macro_state(sym); now != w.first && sym != read_guard_sym[r.n]) {
@@ -6134,11 +6168,12 @@ struct Preprocessor {
         if (!own.empty()) own_inside[r.n] = own;
         if (!inside.empty()) used_inside[r.n] = std::move(inside);
         Vec<FileRead>& fr = file_reads[read_file[r.n]];
-        if (fr.size() < 32 && r.kept) fr.push_back({std::move(r.ctx), std::move(r.deps), r.n, std::move(own)});
+        if (fr.size() < 32 && r.kept) fr.push_back({std::move(r.ctx), r.n, std::move(own)});
     }
     bool sharing() const { return share && (!unit_langs || (*unit_langs)[unit]); }
     void end_sharing() {
         file_reads.clear(), read_deps.clear(), read_net.clear(), read_nested.clear(), reads_inside.clear(), read_guards.clear();
+        dep_pool.clear(), first_changes.clear();
         read_order.clear();
         used_from.clear(), used_at.clear(), used_inside.clear(), same_value.clear(), plain_in.clear();
     }
