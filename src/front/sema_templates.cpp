@@ -7983,8 +7983,8 @@ bool Parser::concept_id_at(usize k) {
         u32 m = ranges_name(k - 2, &len);
         if (m && len == 2 && is_concept_sym(m)) return false;
         if (usize end; !in_runtime())
-            if (int q = qual_chain(start, &end); q > 0 && end == k)
-                if (const Entry* e = lookup_in(u32(q), peek(k).sym); e && !e->rt) return false;
+            if (int q = qual_chain(start, &end); q > 0)
+                if (const Entry* e = lookup_in(u32(q), peek(end).sym); e && !e->rt) return false;
         if (k == start + 2 && peek(start).sym == S_std) {
             bool in_std = false;
             if (auto it = concept_defs_.find(peek(k).sym); it != concept_defs_.end())
