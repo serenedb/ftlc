@@ -1964,7 +1964,7 @@ bool Parser::build_fn_dispatchers() {
             }
         }
         Vec<Func*> merged;
-        if (unit_langs_ && !open && via_base.empty() && info.fty->base->kind != TypeKind::Ref
+        if (unit_langs_ && !info.wrapper && !open && via_base.empty() && info.fty->base->kind != TypeKind::Ref
             && none_of(info.fty->params, [](const Type* p) { return p->kind == TypeKind::Ref && !p->copy_in; })) {
             if (info.c_key.empty()) {
                 Type c_view = plain();
