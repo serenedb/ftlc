@@ -5431,6 +5431,7 @@ Expr* Parser::list_init(Type* cls, Expr* obj, Expr* list, SrcLoc loc, InitKind k
         if (Type* et = p->sd->bindings.at(0).second.ty; !et->is_struct() || et->sd)
             for (Expr* a : list->args()) {
                 viable = viable
+                    && !(et->kind == TypeKind::Array && a->kind != ExprKind::InitList && a->kind != ExprKind::Str)
                     && !(a->ty && a->ty->is_struct() && a->ty->sd && a->kind != ExprKind::InitList
                          && !(et->is_struct() && et->sd == a->ty->sd) && !is_init_list(a->ty)
                          && !probe_convertible(a->ty, et))
