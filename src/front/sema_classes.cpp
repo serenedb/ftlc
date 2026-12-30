@@ -482,7 +482,7 @@ parse_init:
         pos_ = init_at;
         goto parse_init;
     }
-    if (once && ((deduced ? init->ty : vt)->is_struct() || mutable_var)) {
+    if (once) {
         Var* g = early ? early : new_object(deduced ? init->ty : vt);
         g->tls = vds.is_tls && !in_runtime();
         if (vds.is_constinit) constinit_vars_.insert(g);
