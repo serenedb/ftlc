@@ -7680,6 +7680,16 @@ void Parser::add_concept(u32 sym, ConceptDef* cd) {
     it->second = cd;
 }
 
+bool Parser::nearer_concept(u32 sym, const Entry& other) const {
+    if (other.depth || other.member) return false;
+    int rank = ns_rank(other.ns);
+    if (rank <= 0) return false;
+    if (auto it = concept_defs_.find(sym); it != concept_defs_.end())
+        for (const ConceptDef* c = it->second; c; c = c->other)
+            if (int r = ns_rank(c->ns); r >= 0 && r < rank) return true;
+    return false;
+}
+
 ConceptDef* Parser::concept_named(u32 sym, usize k) const {
     auto it = concept_defs_.find(sym);
     if (it == concept_defs_.end()) return nullptr;
@@ -7984,7 +7994,7 @@ bool Parser::concept_id_at(usize k) {
         if (const Entry* e = lookup(peek(k).sym);
             e
             && ((e->kind == EntryKind::Var && e->depth > 0)
-                || (!e->rt && e->kind != EntryKind::Type && e->kind != EntryKind::Namespace))) {
+                || (!e->rt && e->kind != EntryKind::Type && e->kind != EntryKind::Namespace && !nearer_concept(peek(k).sym, *e)))) {
             return in_runtime();
         }
     }

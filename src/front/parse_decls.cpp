@@ -261,7 +261,8 @@ bool Parser::is_type_start(usize k) const {
                 Type* d = c->is_struct() ? const_cast<Parser*>(this)->member_class(c, peek(k + 2).sym, &amb, 0) : nullptr;
                 if (!d || !d->sd->nested_named(peek(k + 2).sym)) return false;
             }
-            if (e && !e->rt && peek(k + 1).kind == Tok::Lt && is_concept_sym(t.sym) && in_runtime()) return false;
+            if (e && !e->rt && peek(k + 1).kind == Tok::Lt && is_concept_sym(t.sym)
+                && (in_runtime() || nearer_concept(t.sym, *e))) return false;
             if (e) return names_type(e) && !owning_value_member(e, k);
             if (!spec_name(t.sym)) return false;
             switch (t.sym) {
