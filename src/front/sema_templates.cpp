@@ -10133,12 +10133,16 @@ void Parser::parse_lazy_body(Func* f) {
 }
 
 void Parser::drain_lazy() {
+    bool lang = prog_.cxx;
     do {
         while (!lazy_queue_.empty()) {
             Func* f = lazy_queue_.back();
             lazy_queue_.pop_back();
-            if (!f->body) parse_lazy(f);
+            if (f->body) continue;
+            if (unit_langs_ && f->lazy) set_lang(lang_at(f->lazy->pos));
+            parse_lazy(f);
         }
+        if (unit_langs_) set_lang(lang);
         finish_polymorphism();
         if (big_zero_fill_ && !prog_.memset) prog_.memset = rt("memset");
     } while (!lazy_queue_.empty() || (!more_units_ && build_fn_dispatchers()) || run_static_inits() || use_crtp_members());

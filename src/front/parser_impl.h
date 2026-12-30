@@ -3622,6 +3622,10 @@ class Parser : TokenCursor, ParseState, SoftState {
     Expr* alloc_zeroed(Var* p, Type* t, SrcLoc loc);
     Expr* heap_copy(Type* cls, Expr* src, SrcLoc loc);
     bool build_callable_manager();
+    Vec<Expr*> passed_args(Func* d, usize first, usize end);
+    Expr* call_callable(Func* d, Type* fty, Type* c);
+    Vec<Pair<Type*, Type*>> unit_callables_;
+    void finish_unit_callables();
     UnorderedMap<String, Vec<Type*>> wrapper_users_;
     Type* visible_func_type(Func* f);
     Type* wide_func_type(const Func* f, Type* t) const;

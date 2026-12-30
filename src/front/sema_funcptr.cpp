@@ -1276,7 +1276,7 @@ Expr* Parser::assign_function(Expr* obj, Expr* c, SrcLoc loc, Expr* made) {
             ob = made ? comma(made, cast(addr_of(c), ptr(void_type))) : heap_copy(cls, c, loc);
         }
         auto& users = wrapper_users_[wrap_key(fty)];
-        if (!contains(users, cls)) users.push_back(cls);
+        if (!contains(users, cls)) users.push_back(cls), unit_callables_.push_back({fty, cls});
     } else if ((c->kind == ExprKind::Int && c->ival == 0)
                || (c->ty->is_ptr() && c->ty->base->kind == TypeKind::Void)) {
         if (has_effects(c)) return comma(c, assign_function(obj, int_lit(0, long_type, loc), loc));
@@ -1422,6 +1422,50 @@ bool Parser::copyable_class(Type* t) {
     for (const Field& f : t->sd->fields) ok = ok && (f.variant || f.ty->kind == TypeKind::Ref || copyable_class(f.ty));
     visiting.pop_back();
     return ok;
+}
+
+Vec<Expr*> Parser::passed_args(Func* d, usize first, usize end) {
+    Vec<Expr*> args;
+    for (usize i = first; i < end; ++i) {
+        Expr* a = var_ref(d->params[i], {});
+        Type* pt = d->params[i]->ty;
+        args.push_back(pt->kind != TypeKind::Ref || pt->copy_in || pt->rref ? as_xvalue(a) : a);
+    }
+    return args;
+}
+
+Expr* Parser::call_callable(Func* d, Type* fty, Type* c) {
+    SrcLoc loc{};
+    usize first = (fty->base->is_aggregate() ? 1 : 0) + 2;
+    Expr* obj_e = var_ref(d->params[first - 1], loc);
+    if (!inline_callable(c)) obj_e = un(ExprKind::Deref, ptr(void_type), cast(obj_e, ptr(ptr(void_type))));
+    Vec<Expr*> a = passed_args(d, first, d->params.size());
+    Type* oc = fty->fn_const ? Types::qual(c, c->cv | Type::cv_const) : c;
+    Expr* obj = un(ExprKind::Deref, oc, cast(obj_e, ptr(oc)));
+    if (fty->mref == 2) obj = as_xvalue(obj);
+    return is_function_wrapper(c) ? call_function(obj, a, loc) : method_call(obj, S_operator_call, a, loc);
+}
+
+void Parser::finish_unit_callables() {
+    SrcLoc loc{};
+    for (; !unit_callables_.empty(); drain_lazy())
+        for (auto [fty, c] : exchange(unit_callables_, {})) {
+            Func* d = dispatcher_for(fty, true);
+            Override in_d(fn_, d);
+            Override keep_ret(ret_slot_, ret_slot_);
+            usize temps = temps_.size(), locals = d->locals.size();
+            auto some = [&](Type* t) { return un(ExprKind::Deref, t, cast(int_lit(0, ptr(void_type), loc), ptr(t))); };
+            if (!inline_callable(c)) {
+                if (copyable_class(c)) heap_copy(c, some(c), loc);
+                destroy(some(c), false);
+            }
+            Expr* r = call_callable(d, fty, c);
+            if (Type* rt = fty->base; rt->is_class() && !is_rt_scalar(rt) && !(r->ty->is_class() && r->ty->sd == rt->sd)) {
+                Vec<Expr*> from{r};
+                construct(rt, some(rt), from, loc, InitKind::Copy);
+            }
+            temps_.resize(temps), d->locals.resize(locals);
+        }
 }
 
 bool Parser::build_callable_manager() {
@@ -2029,15 +2073,7 @@ bool Parser::build_fn_dispatchers() {
             }
             body->list().push_back(r);
         };
-        auto make_args = [&] {
-            Vec<Expr*> args;
-            for (usize i = first; i < args_end; ++i) {
-                Expr* a = var_ref(d->params[i], loc);
-                Type* pt = d->params[i]->ty;
-                args.push_back(pt->kind != TypeKind::Ref || pt->copy_in || pt->rref ? as_xvalue(a) : a);
-            }
-            return args;
-        };
+        auto make_args = [&] { return passed_args(d, first, args_end); };
         constexpr usize fp_table_min = 5;
         Func* raw_fn = nullptr;
         bool table = false;
@@ -2212,19 +2248,7 @@ bool Parser::build_fn_dispatchers() {
             finish(call_func(f, std::move(a), loc), func_ids_[f]);
         }
         if (info.wrapper) {
-            for (Type* c : cls) {
-                Expr* obj_e = var_ref(d->params[first - 1], loc);
-                if (!inline_callable(c)) obj_e = un(ExprKind::Deref, ptr(void_type), cast(obj_e, ptr(ptr(void_type))));
-                Vec<Expr*> a = make_args();
-                Type* oc = info.fty->fn_const ? Types::qual(c, c->cv | Type::cv_const) : c;
-                Expr* obj = un(ExprKind::Deref, oc, cast(obj_e, ptr(oc)));
-                if (info.fty->mref == 2) obj = as_xvalue(obj);
-                finish(
-                    is_function_wrapper(c) ? call_function(obj, a, loc)
-                                           : method_call(obj, S_operator_call, a, loc),
-                    -callable_ids_[c->sd]
-                );
-            }
+            for (Type* c : cls) finish(call_callable(d, info.fty, c), -callable_ids_[c->sd]);
         }
         sw->body = body;
         Stmt* outer = block_of({sw}, loc);
