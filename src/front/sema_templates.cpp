@@ -2114,11 +2114,16 @@ TemplateDef* Parser::var_template_spec(TemplateDef* td) {
             pos_ = j + 1;
             return primary;
         }
-        if (!(tu_main_lines_ && any_of(primary->partials, [&](TemplateDef* p) {
-                return p->pos < tu_start_ && p->params.size() == td->params.size() && same_args_tokens(p, td);
-            })))
-            primary->partials.push_back(td);
+        TemplateDef* previous = nullptr;
+        if (tu_main_lines_)
+            for (TemplateDef* p : primary->partials)
+                if (p->pos < tu_start_ && p->params.size() == td->params.size() && same_args_tokens(p, td)) {
+                    previous = p;
+                    break;
+                }
         var_template_body(td, j);
+        if (previous) previous->also_at.push_back(u32(td->pos));
+        else primary->partials.push_back(td);
         if (no_init) td->var_init = j;
         return primary;
     }
@@ -2464,6 +2469,7 @@ void Parser::template_decl(TemplateDef* pre) {
             for (TemplateDef* p : primary->partials)
                 if (p->pos < tu_start_ && p->params.size() == td->params.size() && same_args_tokens(p, td)
                     && (p->body_pos || is(Tok::Semi))) {
+                    p->also_at.push_back(u32(td->pos));
                     if (!accept(Tok::Semi)) skip_class_def(td);
                     return;
                 }
@@ -11429,6 +11435,10 @@ bool Parser::names_type_param(const TemplateDef* ps, usize pos) const {
 }
 
 bool Parser::match_partial(TemplateDef* td, TemplateDef* ps, const Vec<TArg>& args, Vec<TArg>& result) {
+    if (!ps->runtime && !unit_sees(ps->pos)
+        && (unit_sees(pos_) || main_line(toks_[ps->pos].line) == 1)
+        && none_of(ps->also_at, [&](u32 at) { return unit_sees(at); }))
+        return false;
     auto pack_dependent = [&](Type* x) {
         if (x->kind != TypeKind::TParam || !x->pack || x->count != Type::unknown_count) return false;
         for (Type* e : x->params)
