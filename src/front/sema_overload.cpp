@@ -3879,6 +3879,26 @@ void Parser::adl_cands(u32 sym, Vec<Expr*>& args, const Entry* seen, Vec<TArg>* 
     }
 }
 
+u32 Parser::repeated_sequence(u32 at) const {
+    if (fn_ && fn_->cls && fn_->cls->is_struct()) {
+        const StructDef* sd = fn_->cls->sd;
+        while (sd->outer && sd->outer->is_struct()) sd = sd->outer->sd;
+        if (auto it = repeated_classes_.find(sd); it != repeated_classes_.end()) return max(at, it->second);
+    }
+    if (fn_ && fn_->inst_of && !fn_->inst_of->also_at.empty()) {
+        usize copy = fn_->inst_of->also_at.back();
+        if (copy >= tu_start_) {
+            u32 seq = seq_at(copy);
+            if (seq != UINT32_MAX) return max(at, seq);
+        }
+    }
+    if (!parse_setup.line_reads) return at;
+    usize after = read_position(read_of_line(toks_[pos_].line), false);
+    if (after < tu_start_) return at;
+    auto it = std::ranges::upper_bound(decl_ranges_, after, {}, &DeclRange::start);
+    return it == decl_ranges_.begin() ? at : max(at, std::prev(it)->seq);
+}
+
 u32 Parser::two_phase_at(const Entry* e, const Vec<Expr*>& args, Func* fs, TemplateDef* ts, usize found, SrcLoc loc) {
     if (pos_ >= first_pass_end_ || e->depth != 0 || e->value || !cxx()) return UINT32_MAX;
     for (Expr* a : args)
@@ -3887,6 +3907,7 @@ u32 Parser::two_phase_at(const Entry* e, const Vec<Expr*>& args, Func* fs, Templ
     const char* body_file = nullptr;
     u32 body_line = 0, l = 0;
     if (tu_main_lines_ && pos_ < tu_start_ && !diag_line_file(toks_[pos_].line, &body_file, &body_line)) body_file = nullptr;
+    if (body_file && at != UINT32_MAX && ((fs && fs->seq > at) || (ts && ts->seq > at))) at = repeated_sequence(at);
     auto own_copy = [&](SrcLoc d) {
         const char* f = nullptr;
         return body_file && d.line >= toks_[tu_start_].line && diag_line_file(d.line, &f, &l) && l < body_line && f

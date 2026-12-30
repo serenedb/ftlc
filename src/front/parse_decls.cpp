@@ -1596,6 +1596,7 @@ Type* Parser::struct_spec() {
                     if (!slot && cxx()) declare(name, EntryKind::Type, same, 0, loc);
                     if (!slot && in_main) tu_tag(key, same, loc);
                     slot = same;
+                    if (cxx()) repeated_classes_[same->sd] = decl_seq_;
                     return same;
                 }
                 if (in_main) slot = nullptr, tu_distinct_tags_.insert(key);
@@ -1650,6 +1651,9 @@ Type* Parser::struct_spec() {
         if ((!anon || td_anon) && file_tag && in_main) tu_tag(key, slot, loc);
     }
     Type* st = slot;
+    if (tu_main_lines_ && tu_count_ && cxx() && !anon && !fn_ && !in_runtime() && depth() == 0
+        && !st->sd->outer && (is(Tok::LBrace) || is(Tok::Colon)))
+        repeated_classes_[st->sd] = decl_seq_;
     if (view_filter_ && cxx() && !anon && class_body_depth_ > 0 && !st->sd->outer && !fn_ && !in_runtime())
         tu_view_decls_[st].push_back({static_cast<u32>(tu_count_), read_of_line(loc.line)});
     if (!anon && !lx_.attrs.empty()) {
@@ -6219,7 +6223,7 @@ void Parser::top_level() {
             bool header = tu_main_lines_ && !in_runtime() && (!in_tu_main(peek().loc()) || in_group_header(peek().loc()));
             u32 found = 0;
             for (u32 k = 1; k < nss_.size() && !found; ++k)
-                if (nss_[k].sym == 0 && nss_[k].parent == cur_ns_ && (cur_ns_ || nss_[k].header == header)) found = k;
+                if (nss_[k].sym == 0 && nss_[k].parent == cur_ns_) found = k;
             if (!found) {
                 nss_.push_back({0, cur_ns_, true, false, {}, {}, toks_[pos_ - 1].loc()});
                 found = u32(nss_.size() - 1);

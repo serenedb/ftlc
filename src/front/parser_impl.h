@@ -3372,6 +3372,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     mutable usize read_line_unit_ = SIZE_MAX;
     mutable bool view_late_ = false;
     bool read_reached(u32 read, bool exact) const;
+    usize read_position(u32 read, bool exact) const;
     Vec<bool> ns_dup_syms_;
     bool ns_view_hides(u64 id) const;
     bool anon_ns_unseen(u32 id) const;
@@ -4200,6 +4201,8 @@ class Parser : TokenCursor, ParseState, SoftState {
         return seq_at_search(pos);
     }
     [[gnu::noinline]] u32 seq_at_search(usize pos) const;
+    UnorderedMap<const StructDef*, u32> repeated_classes_;
+    u32 repeated_sequence(u32 at) const;
     u32 two_phase_at(const Entry* e, const Vec<Expr*>& args, Func* fs, TemplateDef* ts, usize found, SrcLoc loc);
     bool late_overload(u32 seq, u32 ns, u32 at, const Vec<Expr*>& args);
     void drop_unassociated_friends(Vec<Func*>& cands, const Vec<Expr*>& args);

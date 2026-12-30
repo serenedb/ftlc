@@ -1556,15 +1556,20 @@ bool Parser::reads_have(const Vec<u32>& reads, u32 read) const {
 }
 
 bool Parser::read_reached(u32 read, bool exact) const {
-    if (!parse_setup.read_after || read >= diag_foreign_base || tu_count_ >= parse_setup.read_after->size()) return true;
+    usize after = read_position(read, exact);
+    if (after && after != SIZE_MAX) view_late_ = true;
+    return !after || pos_ > after;
+}
+
+usize Parser::read_position(u32 read, bool exact) const {
+    if (!parse_setup.read_after || read >= diag_foreign_base || tu_count_ >= parse_setup.read_after->size()) return 0;
     const Vec<u32>& reads = (*parse_setup.exact_reads)[tu_count_];
     const Vec<u32>& after = (*parse_setup.read_after)[tu_count_];
     auto it = std::ranges::lower_bound(reads, read);
     bool here = it != reads.end() && *it == read;
-    if (!here && exact) return false;
+    if (!here && exact) return SIZE_MAX;
     u32 line = here ? after[usize(it - reads.begin())] : 0;
-    if (!line) return true;
-    view_late_ = true;
+    if (!line) return 0;
     if (read_line_unit_ != tu_count_) {
         read_line_unit_ = tu_count_;
         read_line_at_.clear();
@@ -1575,7 +1580,7 @@ bool Parser::read_reached(u32 read, bool exact) const {
             if (auto at = read_line_at_.find(toks_[i].line); at != read_line_at_.end()) at->second = i;
         }
     }
-    return pos_ > read_line_at_[line];
+    return read_line_at_[line];
 }
 
 bool Parser::unseen_exact(const void* p) const {
@@ -1719,6 +1724,7 @@ void Parser::end_translation_unit() {
     forget_all_lookups();
     unit_usings_end();
     unit_funcs_end();
+    repeated_classes_.clear();
     for (auto& [sym, p] : tu_local_) {
         auto& st = table_[sym];
         for (usize i = st.size(); i-- > 0;)
