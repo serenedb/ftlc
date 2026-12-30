@@ -1039,7 +1039,8 @@ int Parser::guide_added_const(const TemplateDef* g, const Vec<Expr*>& args) cons
 bool Parser::simple_elem_mismatch(Expr* x, Type* t) {
     if (x->kind == ExprKind::InitList && x->args().size() == 1 && x->args()[0]->kind == ExprKind::Desig) return t->is_scalar();
     if (x->kind == ExprKind::InitList)
-        return x->args().size() > 1 && (t->is_scalar() || (t->is_string() && !conv_seq(nullptr, t, x, false).viable()));
+        return (x->args().size() > 1 && t->is_scalar())
+            || (!x->args().empty() && (t->is_string() || t->is_class()) && !conv_seq(nullptr, t, x, false).viable());
     if (x->kind == ExprKind::Desig) return false;
     if (t->is_vector())
         return x->ty->is_vector() ? !same_type(x->ty, t) : !x->ty->is_class();
