@@ -521,6 +521,7 @@ public:
     void pop_back() { *--w_ = Token{}; }
 };
 
+bool header_gates_macros(StringView name);
 struct RawLexer {
     bool cxx_here() const {
         if (!cxx || lex_options.c_ranges.empty()) return cxx;
@@ -1197,6 +1198,8 @@ struct RawLexer {
 
     void header_identity_macros(const Token& at) {
         StringView h = out.includes.back();
+        if (lex_options.files && !lex_options.files->units.empty() && header_gates_macros(h))
+            include_tokens(at, ProgramFiles::Builtin, 0, h);
         bool c = !cxx_here();
         if (h == "setjmp.h") {
             define_line(at, "_setjmp setjmp");
@@ -1354,7 +1357,7 @@ struct RawLexer {
         toks.push_back(t);
         t.kind = Tok::EmbedLit, t.line_start = false, t.col += 1, t.ival = f, t.suffix = flags;
         toks.push_back(t);
-        if (f != ProgramFiles::Unseen) return;
+        if (f != ProgramFiles::Unseen && f != ProgramFiles::Builtin) return;
         t.kind = Tok::StrLit, t.suffix = 0, t.str = u32(out.strings.size());
         out.strings.push_back('\x01' + String(name));
         toks.push_back(t);

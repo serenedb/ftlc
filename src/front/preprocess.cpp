@@ -1717,19 +1717,32 @@ static void header_gated_macros(I&& included, T&& text, F&& fn, N&& intm, bool u
         intm("optional_argument", 2);
     }
 }
+bool header_gates_macros(StringView name) {
+    static const UnorderedSet<StringView> headers = [] {
+        UnorderedSet<StringView> s;
+        header_gated_macros([&](const char* h) { return s.insert(h), false; }, [](const char*) {}, [](StringView) {},
+                            [](const char*, i64) {}, true);
+        return s;
+    }();
+    return headers.contains(name);
+}
+template<class Include, class Add>
+void header_macro_names(Include included, Add add) {
+    auto lines = [&](StringView t, char stop) {
+        for (usize at = 0; at < t.size();) {
+            usize e = min(t.find('\n', at), t.size());
+            StringView ln = t.substr(at, e - at);
+            add(ln.substr(0, ln.find(stop)));
+            at = e + 1;
+        }
+    };
+    header_gated_macros(included, [&](const char* t) { lines(t, ' '); }, [&](StringView t) { lines(t, '('); },
+                        [&](const char* m, i64) { add(m); }, true);
+}
 bool pp_header_gated_name(StringView n) {
     static const StringSet names = [] {
         StringSet s;
-        auto lines = [&](StringView t, StringView stop) {
-            for (usize at = 0; at < t.size();) {
-                usize e = min(t.find('\n', at), t.size());
-                StringView ln = t.substr(at, e - at);
-                s.insert(String(ln.substr(0, min(ln.find_first_of(stop), ln.size()))));
-                at = e + 1;
-            }
-        };
-        header_gated_macros([](const char*) { return true; }, [&](const char* t) { lines(t, " "); },
-                            [&](StringView t) { lines(t, "("); }, [&](const char* m, i64) { s.insert(m); }, true);
+        header_macro_names([](const char*) { return true; }, [&](StringView name) { s.insert(String(name)); });
         for (const char* m : {"and", "and_eq", "bitand", "bitor", "compl", "not", "not_eq", "or", "or_eq", "xor",
                               "xor_eq", "h_addr", "IN6ADDR_ANY_INIT", "IN6ADDR_LOOPBACK_INIT", "noreturn", "_Atomic",
                               "__bool_true_false_are_defined"})
@@ -2515,9 +2528,27 @@ struct Preprocessor {
                     "atomic_int_fast64_t _Atomic long\natomic_uint_fast64_t _Atomic unsigned long\n"
                     "atomic_uint_fast32_t _Atomic unsigned long\n");
         }
+        if (lex_options.files && !lex_options.files->units.empty()) return;
         header_gated_macros(included, [&](const char* t) { text_macros(t); }, [&](StringView t) { fn_macros(t); },
                             [&](const char* n, i64 v) { int_macro(n, v); },
                             any_of(lx.includes, [](const String& h) { return h.starts_with("linux/"); }));
+    }
+    void define_header_macros(StringView header) {
+        auto included = [&](const char* name) { return header == name; };
+        Vec<u32> symbols;
+        header_macro_names(included, [&](StringView name) {
+            u32 sym = interner().intern(name);
+            if (share) note_define(sym);
+            unit_change(sym);
+            symbols.push_back(sym);
+        });
+        header_gated_macros(included, [&](const char* t) { text_macros(t); }, [&](StringView t) { fn_macros(t); },
+                            [&](const char* n, i64 v) { int_macro(n, v); }, true);
+        for (u32 sym : symbols) {
+            if (share) macros[sym].serial = ++macro_serial;
+            note_macro(sym);
+            log_change(sym);
+        }
     }
 
     bool at_line_end() const { return in[i].kind == Tok::Eof || in[i].line_start; }
@@ -5029,9 +5060,10 @@ struct Preprocessor {
         auto f = i32(in[i].ival);
         bool angle = in[i].suffix & 1, next = in[i].suffix & 2;
         ++i;
-        if (f == ProgramFiles::Unseen) {
+        if (f == ProgramFiles::Unseen || f == ProgramFiles::Builtin) {
             String name = lx.strings[in[i++].str].substr(1);
             skip_line();
+            if (f == ProgramFiles::Builtin) return define_header_macros(name);
             return include_named(loc, name, angle, next);
         }
         skip_line();
@@ -5041,6 +5073,7 @@ struct Preprocessor {
         end_trial();
         i32 f = program_files->late(program_files->resolver, cur_file, name, angle, next);
         if (f != ProgramFiles::Builtin) return include_file(loc, f);
+        if (!program_files->units.empty() && header_gates_macros(name)) define_header_macros(name);
         Vec<Token>& v = late_builtin.emplace_back();
         ProgramFiles* was = exchange(lex_options.files, nullptr);
         String text = "#include <" + name + ">\n";
