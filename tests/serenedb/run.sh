@@ -21,6 +21,12 @@ for pair in "partial/a partial/b" "partial/one partial/two" "partial/empty parti
     check "tests/serenedb/$second.cpp" "tests/serenedb/$first.cpp"
 done
 check tests/serenedb/groups.ftlcmd
+check tests/serenedb/units/{base,repeated}.cpp
+check tests/serenedb/units/{unused,member}.cpp
+check tests/serenedb/units/{call,caller}.cpp
+check tests/serenedb/units/{state,skip,read}.cpp
+check tests/serenedb/units/{termios,enum}.cpp
+check tests/serenedb/units/{enum,termios}.cpp
 cp -r tests/serenedb/units "$tmp"
 cd "$tmp"
 printf '%s\n' '-DVALUE=19 -I. units/first.c units/second.c' '-DVALUE=38 units/third.cpp' >groups.ftlcmd
