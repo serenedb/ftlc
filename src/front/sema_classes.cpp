@@ -8694,6 +8694,9 @@ void Parser::finish_polymorphism() {
     bool same = epoch == polished_epoch_;
     bool all = ids_classes_ != poly_classes_.size() || ids_subs_ != sub_ids_.size();
     bool subs = ids_subs_ != sub_ids_.size();
+    if (same && !all && dispatch_checked_ == dispatch_order_.size() && (!dyn_typeid_ || dyn_typeid_->body)
+        && ids_built_.size() == dynamic_cast_offsets_.size() + ddel_funcs_.size() + mdel_funcs_.size() + dsize_funcs_.size())
+        return;
     ids_classes_ = poly_classes_.size(), ids_subs_ = sub_ids_.size();
     Vec<Type*> fam;
     auto family = [&](Func* f, Type* t) -> Vec<Type*>* {

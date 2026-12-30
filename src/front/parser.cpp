@@ -1870,7 +1870,8 @@ void Parser::unit_usings_end() {
     erase_if(using_std_at_, own);
     bool any = using_std_ && using_std_at_.empty();
     using_std_ = !using_std_at_.empty();
-    for (NsInfo& n : nss_) {
+    for (u32 ns : unit_using_ns_) {
+        NsInfo& n = nss_[ns];
         if (n.using_std_pos && n.using_std_pos != SIZE_MAX && own(n.using_std_pos)) n.using_std_pos = 0, any = true;
         for (usize i = n.usings.size(); i-- > 0;)
             if (own(n.using_pos[i])) {
@@ -1879,6 +1880,7 @@ void Parser::unit_usings_end() {
                 any = true;
             }
     }
+    unit_using_ns_.clear();
     if (!any) return;
     user_using_pos_.push_back(pos_);
     note_lookup_change();

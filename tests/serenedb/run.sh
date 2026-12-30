@@ -27,6 +27,7 @@ check tests/serenedb/units/{call,caller}.cpp
 check tests/serenedb/units/{state,skip,read}.cpp
 check tests/serenedb/units/{refs.cpp,c.c}
 check tests/serenedb/units/pointers.{cpp,c}
+check tests/serenedb/units/{poly.cpp,derived.cpp,c.c}
 check tests/serenedb/units/{termios,enum}.cpp
 check tests/serenedb/units/{enum,termios}.cpp
 cp -r tests/serenedb/units "$tmp"

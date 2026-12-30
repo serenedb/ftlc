@@ -2299,6 +2299,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     bool ctor_guide_ = false;
     bool using_std_ = false;
     Vec<usize> using_std_at_;
+    UnorderedSet<u32> unit_using_ns_;
     bool inline_nss_ = false;
     bool req_plain_ = false;
     bool in_concept_ = false;

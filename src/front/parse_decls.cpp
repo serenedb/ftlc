@@ -4669,6 +4669,7 @@ void Parser::using_directive() {
     if (sym == S_std && q < 0) {
         if (cur_ns_ && depth() == 0 && !nss_[cur_ns_].using_std_pos) {
             nss_[cur_ns_].using_std_pos = in_runtime() || pos_ < user_start_ ? SIZE_MAX : pos_;
+            if (tu_main_lines_ && pos_ > tu_start_) unit_using_ns_.insert(cur_ns_);
             forget_all_lookups();
         }
         return;
@@ -4689,6 +4690,7 @@ void Parser::using_directive() {
             if (!known) {
                 nss_[n].usings.push_back(target);
                 nss_[n].using_pos.push_back(at);
+                if (tu_main_lines_ && at > tu_start_) unit_using_ns_.insert(n);
             }
             if (!n || !nss_[n].inl) break;
         }
