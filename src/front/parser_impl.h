@@ -3279,7 +3279,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     UnorderedMap<u32, Type*> tu_prev_typedefs_;
     UnorderedSet<u32> tu_distinct_typedefs_;
     UnorderedMap<u32, i64> tu_prev_consts_;
-    usize tu_first_difference(usize a, usize b, bool to_semi = false, usize* in_body = nullptr) const;
+    usize tu_first_difference(usize a, usize b, bool to_semi = false, usize* in_body = nullptr);
     void add_guide(TemplateDef* t, TemplateDef* g) {
         if (tu_main_lines_)
             for (TemplateDef* o : t->guides)

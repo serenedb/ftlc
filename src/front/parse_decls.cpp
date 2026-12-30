@@ -6901,7 +6901,7 @@ static bool one_file_spelled_twice(const String& a, const String& b) {
     return !r.empty() && r == Ftl::real_path(b.c_str());
 }
 
-usize Parser::tu_first_difference(usize a, usize b, bool to_semi, usize* in_body) const {
+usize Parser::tu_first_difference(usize a, usize b, bool to_semi, usize* in_body) {
     if (a == SIZE_MAX || b == SIZE_MAX) return 0;
     auto names_own_file = [&](const Token& t) {
         const char* file = nullptr;
@@ -6919,6 +6919,12 @@ usize Parser::tu_first_difference(usize a, usize b, bool to_semi, usize* in_body
             same = x.ival == y.ival || (x.kind == Tok::Ident && std_bind_renamed(x.sym, y.sym));
         return same;
     };
+    usize start = a;
+    if (toks_[a].kind == Tok::Colon) {
+        Override at(pos_, a);
+        skip_to_class_body();
+        start = pos_;
+    }
     usize body_a = 0, body_b = 0, body_depth = 0;
     bool params = false, tag = false;
     for (usize k = 0, depth = 0;; ++k) {
@@ -6945,6 +6951,7 @@ usize Parser::tu_first_difference(usize a, usize b, bool to_semi, usize* in_body
             continue;
         }
         if (x.kind == Tok::Eof || (to_semi && depth == 0 && x.kind == Tok::Semi)) return SIZE_MAX;
+        if (a + k < start) continue;
         if (in_body && !body_a) {
             if (x.kind == Tok::LBrace && depth && params && !tag) body_a = a + k, body_b = b + k, body_depth = depth;
             if (x.kind == Tok::Semi || x.kind == Tok::LBrace || x.kind == Tok::RBrace) params = tag = false;
@@ -7023,7 +7030,7 @@ void Parser::odr_differs(usize prev, usize k, u32 name, SrcLoc loc) {
 }
 
 void Parser::skip_class_body() {
-    while (!is(Tok::LBrace) && !is(Tok::Eof)) next();
+    if (!is(Tok::LBrace)) skip_to_class_body();
     if (usize e = is(Tok::LBrace) ? closer(pos_) : pos_; toks_[e].kind != Tok::Eof) skip_to(e);
     else skip_to(e - 1);
     for (;;) {
