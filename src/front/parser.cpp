@@ -1729,6 +1729,7 @@ void Parser::end_translation_unit() {
     if (group_end) {
         for (auto& [sym, v] : header_statics_) erase_if(table_[sym], [&](const Entry& e) { return !e.depth && e.p == v; });
         header_statics_.clear();
+        previous_statics_ = 0;
         tu_local_.insert(tu_local_.end(), group_local_.begin(), group_local_.end());
         tu_tags_.insert(tu_tags_.end(), group_tags_.begin(), group_tags_.end());
         group_local_.clear();
@@ -1990,8 +1991,13 @@ Func* Parser::unhide_func(u32 name, Type* ty, const ParamCv& pcv) {
 
 void Parser::unit_header_statics() {
     UnorderedMap<Var*, Var*> copies;
+    for (usize i = previous_statics_; i < header_statics_.size(); ++i)
+        for (const Var::Reloc& r : header_statics_[i].second->crelocs())
+            if (r.target && r.target->header_static) r.target->addr_taken = true;
+    previous_statics_ = header_statics_.size();
     for (auto& [sym, v] : header_statics_) {
         if (v->tls_dyn || !v->global || v->header_code_use) continue;
+        if (!v->referenced && !v->addr_taken && v->crelocs().empty()) continue;
         auto& st = table_[sym];
         usize i = st.size();
         while (i > 0 && !(st[i - 1].depth == 0 && st[i - 1].p == v)) --i;
@@ -2003,12 +2009,17 @@ void Parser::unit_header_statics() {
         prog_.globals.push_back(c);
         while (i-- > 0)
             if (st[i].depth == 0 && st[i].p == v) st[i].p = c;
-        copies[v] = c;
+        if (v->addr_taken || !v->crelocs().empty()) copies[v] = c;
         v = c;
     }
-    for (auto& [old, c] : copies)
+    for (auto& [old, c] : copies) {
+        if (c->crelocs().empty()) continue;
         for (Var::Reloc& r : c->relocs())
-            if (auto it = copies.find(r.target); it != copies.end()) r.target = it->second;
+            if (auto it = copies.find(r.target); it != copies.end()) {
+                r.target = it->second;
+                r.target->addr_taken = true;
+            }
+    }
 }
 
 void Parser::c_names() {

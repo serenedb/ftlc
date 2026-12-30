@@ -3164,6 +3164,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     Vec<Pair<u32, Type*>> tu_tags_;
     Vec<Pair<u32, void*>> group_local_;
     Vec<Pair<u32, Var*>> header_statics_;
+    usize previous_statics_ = 0;
     Vec<Pair<u32, Type*>> group_tags_;
     [[gnu::noinline]] void tu_local(u32 sym, void* p, SrcLoc loc) {
         (in_group_header(loc) ? group_local_ : tu_local_).push_back({sym, p});
