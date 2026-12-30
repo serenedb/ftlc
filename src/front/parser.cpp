@@ -1528,9 +1528,23 @@ u32 Parser::read_of_line(u32 line) const {
     return it == lr.begin() ? 0 : std::prev(it)->second;
 }
 
+bool Parser::ReadIndex::contains(const Vec<u32>& reads, u32 id, u32 unit) {
+    if (current != &reads) {
+        current = &reads;
+        if (!reads.empty() && reads.back() >= last_unit.size()) last_unit.resize(usize(reads.back()) + 1);
+        for (u32 r : reads) last_unit[r] = unit;
+    }
+    return id < last_unit.size() && last_unit[id] == unit;
+}
+
 bool Parser::reads_have(const Vec<u32>& reads, u32 read) const {
-    if (read < diag_foreign_base) [[likely]]
+    if (read < diag_foreign_base) [[likely]] {
+        if (parse_setup.exact_reads && tu_count_ < parse_setup.exact_reads->size() && &reads == &(*parse_setup.exact_reads)[tu_count_])
+            return exact_index_.contains(reads, read, u32(tu_count_ + 1));
+        if (parse_setup.unit_reads && tu_count_ < parse_setup.unit_reads->size() && &reads == &(*parse_setup.unit_reads)[tu_count_])
+            return unit_index_.contains(reads, read, u32(tu_count_ + 1));
         return std::ranges::binary_search(reads, read);
+    }
     const auto& fr = *parse_setup.foreign_reads;
     u32 first = 0;
     for (const auto& [b, at] : fr)
