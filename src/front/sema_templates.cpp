@@ -6777,7 +6777,7 @@ Func* Parser::instantiate_func(TemplateDef* td, const Vec<TArg>& args) {
         usize contracts_at = exchange(last_contracts_, 0);
         if (((td->def && td->def->pos != td->pos) || member_spec) && ty->kind == TypeKind::Func) decl_defaults(td, args, params);
         if (ty->kind != TypeKind::Func) return no_candidate();
-        Func* f = make_method(td->owner, td->is_ctor ? td->owner->sd->name : name, ty, params, is_static);
+        Func* f = make_method(td->owner, td->is_ctor ? td->owner->sd->name : name, ty, params, is_static, td);
         f->strict_noexcept = last_noexcept_strict_ && !td->runtime;
         f->access = td->access;
         declaration_attrs(f, decl_from);
@@ -6801,8 +6801,6 @@ Func* Parser::instantiate_func(TemplateDef* td, const Vec<TArg>& args) {
         f->inst_depth = inst_depth;
         td->func_inst.emplace(std::move(key), f), ++td->func_epoch;
         f->on_placeholders = pattern_undo.v && any_dependent(args);
-        f->tmpl_inst = true;
-        f->inst_of = td;
         return leave(f);
     }
     decl_types_lazy_ = !td->runtime;

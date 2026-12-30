@@ -799,7 +799,7 @@ void Parser::push_bit_field(StructDef* sd, Field& fl, bool is_const, bool is_vol
     mark_member_name(fl.name);
 }
 
-Func* Parser::make_method(Type* cls, u32 name, Type* fty, Vec<Var*>& params, bool is_static) {
+Func* Parser::make_method(Type* cls, u32 name, Type* fty, Vec<Var*>& params, bool is_static, TemplateDef* instance) {
     if (fty->kind != TypeKind::Func || !fty->base) fatal(peek().loc(), "expected a function declarator");
     if (fty->params.empty() && !is_static && interner().name(name) == "operator&") amp_op_ = true;
     if (is_static && (fty->fn_const || fty->fn_vol || fty->mref) && !in_runtime())
@@ -812,6 +812,8 @@ Func* Parser::make_method(Type* cls, u32 name, Type* fty, Vec<Var*>& params, boo
     }
     add_sret_param(fty, params);
     Func* f = arena().make<Func>();
+    f->tmpl_inst = instance != nullptr;
+    f->inst_of = instance;
     f->set_pack_syms(packs_of(fty));
     MethodPrefix& mp = method_prefixes_[cls->sd];
     if (!mp.set || mp.name != cls->sd->name || mp.ns != cls->sd->ns) {

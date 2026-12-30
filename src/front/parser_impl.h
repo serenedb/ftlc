@@ -1317,7 +1317,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     void deduce_ret_now(Func* f);
     bool scan_for_virtual();
     UnorderedMap<usize, bool> virtual_scans_;
-    Func* make_method(Type* cls, u32 name, Type* fty, Vec<Var*>& params, bool is_static);
+    Func* make_method(Type* cls, u32 name, Type* fty, Vec<Var*>& params, bool is_static, TemplateDef* instance = nullptr);
     void enter_class_scope(Type* cls, bool as_base = false);
     void enter_class_scope_cached(Type* cls, TemplateDef* td);
     void class_scope_complete(Type* cls);
