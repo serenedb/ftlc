@@ -557,7 +557,7 @@ DeclSpec Parser::decl_spec() {
         && ds.ty->pack && ds.ty->count == Type::unknown_count && !ds.ty->ntv) {
         if (!lex_options.cxx26) fatal(peek().loc(), "an index into a parameter pack needs `-std=c++26`");
         Type* pack = ds.ty;
-        ds.ty = pack->params[pack_index(pack->params.size())];
+        ds.ty = nested_type(pack->params[pack_index(pack->params.size())]);
         spec_qualifiers(ds, ds.cv & Type::cv_volatile);
         ds.cv = spec_cv_, spec_const_ = ds.is_const, spec_const_kw_ = ds.const_kw;
     }
