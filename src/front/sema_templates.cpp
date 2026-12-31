@@ -5269,7 +5269,7 @@ Type* Parser::instantiate_class(TemplateDef* td, Vec<TArg> args) {
                     return u && u != t && u->is_struct();
                 }))
                 continue;
-            if (!waits_for_outer(t) && !empty_lib_instance(t)) complete_lazy(t);
+            if (!waits_for_outer(t) && !empty_lib_instance(t)) complete_grown(t);
         }
     if (!args.empty() && args[0].ty && is_vector_template(td))
         if (Type* t = vector_instance(td, args)) return t;
