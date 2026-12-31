@@ -7119,7 +7119,7 @@ void Parser::build_pattern(TemplateDef* td) {
     restore(s);
 }
 
-Vec<TArg> Parser::bind_placeholders(const TemplateDef* td) {
+Vec<TArg> Parser::bind_placeholders(TemplateDef* td) {
     Vec<TArg> own;
     for (usize i = 0; i < td->params.size(); ++i) {
         TArg a;
@@ -7134,7 +7134,9 @@ Vec<TArg> Parser::bind_placeholders(const TemplateDef* td) {
         } else {
             a.value = value_param(i);
             a.vph = 1;
-            declare(td->params[i].sym, EntryKind::EnumConst, &vph_entry, a.value, {});
+            Type* type = nttp_int_type(td, &td->params[i]);
+            Type* ph = type && type->is_enum ? ntv_type(a.value, type, a.vph) : &vph_entry;
+            declare(td->params[i].sym, EntryKind::EnumConst, ph, a.value, {});
         }
         own.push_back(a);
     }
@@ -9270,7 +9272,7 @@ void Parser::attach_member_template_def(TemplateDef* td) {
     td->def = pick;
 }
 
-int Parser::def_params_match(TemplateDef* td, const TemplateDef* m, Type* inst, u32 name) {
+int Parser::def_params_match(TemplateDef* td, TemplateDef* m, Type* inst, u32 name) {
     usize lp = decl_lparen(m->pos, name);
     if (!lp || !td->pattern || td->pattern->kind != TypeKind::Func) return -1;
     SavedState s = enter_template(m->ns);
@@ -12310,7 +12312,8 @@ bool Parser::plain_value_fold(usize from, usize to, const Vec<usize>& ops) {
             if (t == Tok::Ident) {
                 const Entry* e = lookup(toks_[k].sym);
                 if (!e || e->kind != EntryKind::EnumConst || e->p == &vph_entry || e->p == &vph_dep_entry
-                    || (e->p && !static_cast<Type*>(e->p)->is_integer()) || (e->p && static_cast<Type*>(e->p)->is_enum))
+                    || (e->p && (!static_cast<Type*>(e->p)->is_integer() || static_cast<Type*>(e->p)->is_enum
+                                 || static_cast<Type*>(e->p)->vph)))
                     return false;
             } else if (t != Tok::KwTrue && t != Tok::KwFalse && t != Tok::IntLit && t != Tok::CharLit) {
                 return false;

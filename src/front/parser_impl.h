@@ -1182,7 +1182,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     void attach_member_template_def(TemplateDef* td);
     static bool own_member_defs_of(const TemplateDef* td);
     bool written_for_instance(const TemplateDef* m, const TemplateDef* outer, Type* inst, Type* owner = nullptr);
-    int def_params_match(TemplateDef* td, const TemplateDef* m, Type* inst, u32 name);
+    int def_params_match(TemplateDef* td, TemplateDef* m, Type* inst, u32 name);
     bool same_param_tokens(usize a, usize b, u32 name, const TemplateDef* ta = nullptr,
                            const TemplateDef* tb = nullptr) const;
     int cv_after_params(usize k, u32 name) const;
@@ -1254,7 +1254,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     bool deduce(TemplateDef* td, Vec<Expr*>& args, Vec<TArg>& out);
     void build_pattern(TemplateDef* td);
     void signature_pattern(TemplateDef* td);
-    Vec<TArg> bind_placeholders(const TemplateDef* td);
+    Vec<TArg> bind_placeholders(TemplateDef* td);
     void guide_member_aliases(TemplateDef* cls);
     int param_count_at(usize k);
     String targ_key(const Vec<TArg>& args);
@@ -4354,7 +4354,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     Expr* int_lit(i64 v, Type* ty, SrcLoc loc = {});
     static inline Type vph_entry{}, vph_dep_entry{};
     Expr* enum_const_lit(const Entry& e, SrcLoc loc);
-    Expr* vph_lit(i64 v, u8 vph, SrcLoc loc);
+    Expr* vph_lit(i64 v, u8 vph, Type* ty, SrcLoc loc);
     static void* vph_entry_p(u8 vph, Type* vty) {
         return vph == 1 ? static_cast<void*>(&vph_entry) : vph == 2 ? static_cast<void*>(&vph_dep_entry) : vty;
     }
