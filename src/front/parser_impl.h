@@ -2466,6 +2466,11 @@ class Parser : TokenCursor, ParseState, SoftState {
             warning(Warn::ConstexprOffEnd, loc, "'constexpr' call flows off the end of the function");
     }
     static constexpr i64 dependent_value = dependent_value_mark;
+    static TArg dependent_arg() {
+        TArg a{nullptr, dependent_value};
+        a.vph = 2;
+        return a;
+    }
     Var* dependent_var_ = nullptr;
     bool reads_dependent(const Expr* e, int depth = 0) const {
         if (!e || depth > 32 || !dependent_var_) return false;

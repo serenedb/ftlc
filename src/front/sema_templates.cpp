@@ -3412,6 +3412,13 @@ bool Parser::expand_pattern_arg(Vec<TArg>& v, bool value, const TParamDef* tp, b
     usize n = usize(pn);
     Override packs(pattern_packs_, &pp.packs);
     for (usize i = 0; i < n; ++i) {
+        if (value && any_of(pp.packs, [&](const auto& pack) {
+                Type* t = pack.second->params[i];
+                return t->vph || is_dependent(t);
+            })) {
+            v.push_back(dependent_arg());
+            continue;
+        }
         usize rmark = renamed_toks_.size();
         pos_ = start;
         push_scope();
@@ -3844,8 +3851,7 @@ Vec<TArg> Parser::parse_template_arg_list(TemplateDef* td_in, const Vec<Template
                     v.push_back({nullptr, 0, nttp_object(Types::unqual(e->ty), e, peek().loc())});
                 } else if (i64 x; (in_pattern_ && (is(Tok::Ellipsis) || !softly([&] { return constant_int(e, &x); }) || names_value_param(e)))
                            || reads_dependent(e)) {
-                    v.push_back({nullptr, dependent_value});
-                    v.back().vph = 2;
+                    v.push_back(dependent_arg());
                     accept(Tok::Ellipsis);
                 } else {
                     if (i64 x; e->ty->is_ptr() && !constant_int(e, &x)) {
@@ -5152,8 +5158,7 @@ Vec<TArg> Parser::template_args(TemplateDef* td, Vec<TArg> given, usize upto) {
             } else if (e->ty->is_float()) {
                 given.push_back({nullptr, 0, nttp_address_or_float_global(td, i, e)});
             } else if (reads_dependent(e)) {
-                given.push_back({nullptr, dependent_value});
-                given.back().vph = 2;
+                given.push_back(dependent_arg());
             } else if (Func* af = nttp_default_func(e = nttp_default_overload(e, td, given, i))) {
                 given.push_back({nullptr, i64(reinterpret_cast<uptr>(af))});
                 given.back().set_fn(af);
