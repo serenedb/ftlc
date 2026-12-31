@@ -1386,8 +1386,24 @@ template <class T> class reference_wrapper {
     T& x = static_cast<U&&>(r);
     __p = std::addressof(x);
   }
-  operator T&() const { return *__p; }
-  T& get() const { return *__p; }
+  constexpr operator T&() const { return *__p; }
+  constexpr T& get() const { return *__p; }
+  friend constexpr bool operator==(reference_wrapper a, reference_wrapper b)
+      requires requires { { a.get() == b.get() } -> convertible_to<bool>; } {
+    return a.get() == b.get();
+  }
+  friend constexpr bool operator==(reference_wrapper a, const T& b)
+      requires requires { { a.get() == b } -> convertible_to<bool>; } {
+    return a.get() == b;
+  }
+  friend constexpr bool operator==(const T& a, reference_wrapper b)
+      requires requires { { b.get() == a } -> convertible_to<bool>; } {
+    return b == a;
+  }
+  friend constexpr bool operator==(reference_wrapper a, reference_wrapper<const T> b)
+      requires(!is_const_v<T> && requires { { a.get() == b.get() } -> convertible_to<bool>; }) {
+    return a.get() == b.get();
+  }
   template <class... A> requires is_invocable_v<T&, A...> decltype(auto) operator()(A&&... a) const noexcept(is_nothrow_invocable_v<T&, A...>) {
     return invoke(*__p, static_cast<A&&>(a)...);
   }
