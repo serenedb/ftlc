@@ -2587,10 +2587,7 @@ bool Parser::sole_viable(Func* f, const Vec<Expr*>& args, const char* what, bool
     if ((f->req_pos && !deferred_constraints_.empty()) || what == op_what) return false;
     usize first = sret_count(f);
     const auto& ps = f->ty->params;
-    usize visible = ps.size() - first, skip = 0;
-    if (f->is_static && f->cls && !f->xobj && !args.empty() && !hidden_friend(f) && (args.size() > visible || obj_first)
-        && args[0]->ty->is_struct())
-        skip = args[0]->ty->sd == f->cls->sd || is_base_of(f->cls, args[0]->ty, nullptr);
+    usize visible = ps.size() - first, skip = skips_object(f, obj_first);
     usize n = args.size() - skip, self = has_this(f) ? 1 : 0;
     if (n > visible && !f->ty->variadic) return false;
     for (usize i = n; i < visible; ++i)
@@ -2622,10 +2619,6 @@ Func* Parser::pick_ranked(const Vec<Func*>& cands, Vec<Func*>* narrowed, Vec<Exp
         if (fresh) it->second = conv_seq(f, p, args[j], false);
         return it->second;
     };
-    auto object_of = [&, last = static_cast<Type*>(nullptr), yes = false](Type* c) mutable {
-        if (c != last) last = c, yes = args[0]->ty->sd == c->sd || is_base_of(c, args[0]->ty, nullptr);
-        return yes;
-    };
     const Vec<Func*>* list = narrowed ? narrowed : &cands;
 scan:
     for (Func* f : *list) {
@@ -2634,11 +2627,7 @@ scan:
         usize first = sret_count(f);
         const auto& ps = f->ty->params;
         usize visible = ps.size() - first;
-        bool obj_only = f->is_static && f->cls && !f->xobj && !hidden_friend(f);
-        usize skip = obj_only && !args.empty() && (args.size() > visible || obj_first) && args[0]->ty->is_struct()
-                && object_of(f->cls)
-            ? 1
-            : 0;
+        usize skip = skips_object(f, obj_first);
         usize n = args.size() - skip;
         if (n > visible && !f->ty->variadic) continue;
         if (n < visible) {
@@ -3196,11 +3185,7 @@ Expr* Parser::call_func(Func* f, Vec<Expr*> args, SrcLoc loc, bool obj_first) {
     const auto& ps = f->ty->params;
     usize sret = sret_count(f);
     Expr* obj_side = nullptr;
-    bool drop_obj = !has_this(f) && f->is_static && !f->xobj && f->cls && !hidden_friend(f) && !args.empty()
-        && args[0]->ty->is_class()
-        && ((args.size() + sret > ps.size() && !f->ty->variadic)
-            || ((args[0]->ty->sd == f->cls->sd || is_base_of(f->cls, args[0]->ty, nullptr))
-                && (obj_first || args.size() + sret > ps.size())));
+    bool drop_obj = skips_object(f, obj_first);
     if (f->runtime && has_this(f) && !f->const_method && !drop_obj && !args.empty() && f->cls && cxx()
         && check_lib_const_call(f, args[0], loc, !sfinae_)) {
         sfinae_fail_ = true;

@@ -4193,6 +4193,9 @@ class Parser : TokenCursor, ParseState, SoftState {
     UnorderedSet<const TemplateDef*> friend_tmpls_;
     bool tmpl_friends_ = false;
     bool hidden_friend(Func* m) const;
+    bool skips_object(Func* m, bool obj_first) const {
+        return obj_first && m->is_static && m->cls && !m->xobj && !hidden_friend(m);
+    }
     [[noreturn]] void inst_depth_exceeded(const char* what, StringView name);
     static constexpr u32 max_nest_depth = 4096;
     [[noreturn]] void nesting_exceeded();
