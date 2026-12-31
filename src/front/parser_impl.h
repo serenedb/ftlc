@@ -2979,7 +2979,7 @@ class Parser : TokenCursor, ParseState, SoftState {
                         || (a->is_lvalue() && !a->xvalue && !l->xvalue && !(l->kind == ExprKind::Var && l->var->prvalue));
                 };
                 auto cst = [&](Expr* a) { return obj_const(a) || (folded_var(a) && a->var->is_const); };
-                bool ok = g->pattern && g->pattern->params.size() == args.size();
+                bool ok = g->pattern && g->pattern->params.size() >= args.size();
                 for (usize j = 0; ok && j < args.size(); ++j)
                     if (Type* pt = g->pattern->params[j]; args[j]->kind != ExprKind::InitList) {
                         Type* at = cst(args[j]) ? Types::qual(args[j]->ty, Type::cv_const) : args[j]->ty;
