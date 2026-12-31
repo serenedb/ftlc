@@ -261,7 +261,8 @@ bool Parser::is_type_start(usize k) const {
                 Type* d = c->is_struct() ? const_cast<Parser*>(this)->member_class(c, peek(k + 2).sym, &amb, 0) : nullptr;
                 if (!d || !d->sd->nested_named(peek(k + 2).sym)) return false;
             }
-            if (e && !e->rt && peek(k + 1).kind == Tok::Lt && is_concept_sym(t.sym) && in_runtime()) return false;
+            if (e && !e->rt && peek(k + 1).kind == Tok::Lt && is_concept_sym(t.sym)
+                && (in_runtime() || nearer_concept(t.sym, *e))) return false;
             if (e) return names_type(e) && !owning_value_member(e, k);
             if (!spec_name(t.sym)) return false;
             switch (t.sym) {
@@ -556,7 +557,7 @@ DeclSpec Parser::decl_spec() {
         && ds.ty->pack && ds.ty->count == Type::unknown_count && !ds.ty->ntv) {
         if (!lex_options.cxx26) fatal(peek().loc(), "an index into a parameter pack needs `-std=c++26`");
         Type* pack = ds.ty;
-        ds.ty = pack->params[pack_index(pack->params.size())];
+        ds.ty = nested_type(pack->params[pack_index(pack->params.size())]);
         spec_qualifiers(ds, ds.cv & Type::cv_volatile);
         ds.cv = spec_cv_, spec_const_ = ds.is_const, spec_const_kw_ = ds.const_kw;
     }
@@ -1595,6 +1596,7 @@ Type* Parser::struct_spec() {
                     if (!slot && cxx()) declare(name, EntryKind::Type, same, 0, loc);
                     if (!slot && in_main) tu_tag(key, same, loc);
                     slot = same;
+                    if (cxx()) repeated_classes_[same->sd] = decl_seq_;
                     return same;
                 }
                 if (in_main) slot = nullptr, tu_distinct_tags_.insert(key);
@@ -1649,6 +1651,9 @@ Type* Parser::struct_spec() {
         if ((!anon || td_anon) && file_tag && in_main) tu_tag(key, slot, loc);
     }
     Type* st = slot;
+    if (tu_main_lines_ && tu_count_ && cxx() && !anon && !fn_ && !in_runtime() && depth() == 0
+        && !st->sd->outer && (is(Tok::LBrace) || is(Tok::Colon)))
+        repeated_classes_[st->sd] = decl_seq_;
     if (view_filter_ && cxx() && !anon && class_body_depth_ > 0 && !st->sd->outer && !fn_ && !in_runtime())
         tu_view_decls_[st].push_back({static_cast<u32>(tu_count_), read_of_line(loc.line)});
     if (!anon && !lx_.attrs.empty()) {
@@ -4664,6 +4669,7 @@ void Parser::using_directive() {
     if (sym == S_std && q < 0) {
         if (cur_ns_ && depth() == 0 && !nss_[cur_ns_].using_std_pos) {
             nss_[cur_ns_].using_std_pos = in_runtime() || pos_ < user_start_ ? SIZE_MAX : pos_;
+            if (tu_main_lines_ && pos_ > tu_start_) unit_using_ns_.insert(cur_ns_);
             forget_all_lookups();
         }
         return;
@@ -4684,6 +4690,7 @@ void Parser::using_directive() {
             if (!known) {
                 nss_[n].usings.push_back(target);
                 nss_[n].using_pos.push_back(at);
+                if (tu_main_lines_ && at > tu_start_) unit_using_ns_.insert(n);
             }
             if (!n || !nss_[n].inl) break;
         }
@@ -6218,7 +6225,7 @@ void Parser::top_level() {
             bool header = tu_main_lines_ && !in_runtime() && (!in_tu_main(peek().loc()) || in_group_header(peek().loc()));
             u32 found = 0;
             for (u32 k = 1; k < nss_.size() && !found; ++k)
-                if (nss_[k].sym == 0 && nss_[k].parent == cur_ns_ && (cur_ns_ || nss_[k].header == header)) found = k;
+                if (nss_[k].sym == 0 && nss_[k].parent == cur_ns_) found = k;
             if (!found) {
                 nss_.push_back({0, cur_ns_, true, false, {}, {}, toks_[pos_ - 1].loc()});
                 found = u32(nss_.size() - 1);
@@ -6900,7 +6907,7 @@ static bool one_file_spelled_twice(const String& a, const String& b) {
     return !r.empty() && r == Ftl::real_path(b.c_str());
 }
 
-usize Parser::tu_first_difference(usize a, usize b, bool to_semi, usize* in_body) const {
+usize Parser::tu_first_difference(usize a, usize b, bool to_semi, usize* in_body) {
     if (a == SIZE_MAX || b == SIZE_MAX) return 0;
     auto names_own_file = [&](const Token& t) {
         const char* file = nullptr;
@@ -6918,6 +6925,12 @@ usize Parser::tu_first_difference(usize a, usize b, bool to_semi, usize* in_body
             same = x.ival == y.ival || (x.kind == Tok::Ident && std_bind_renamed(x.sym, y.sym));
         return same;
     };
+    usize start = a;
+    if (toks_[a].kind == Tok::Colon) {
+        Override at(pos_, a);
+        skip_to_class_body();
+        start = pos_;
+    }
     usize body_a = 0, body_b = 0, body_depth = 0;
     bool params = false, tag = false;
     for (usize k = 0, depth = 0;; ++k) {
@@ -6944,6 +6957,7 @@ usize Parser::tu_first_difference(usize a, usize b, bool to_semi, usize* in_body
             continue;
         }
         if (x.kind == Tok::Eof || (to_semi && depth == 0 && x.kind == Tok::Semi)) return SIZE_MAX;
+        if (a + k < start) continue;
         if (in_body && !body_a) {
             if (x.kind == Tok::LBrace && depth && params && !tag) body_a = a + k, body_b = b + k, body_depth = depth;
             if (x.kind == Tok::Semi || x.kind == Tok::LBrace || x.kind == Tok::RBrace) params = tag = false;
@@ -7022,7 +7036,7 @@ void Parser::odr_differs(usize prev, usize k, u32 name, SrcLoc loc) {
 }
 
 void Parser::skip_class_body() {
-    while (!is(Tok::LBrace) && !is(Tok::Eof)) next();
+    if (!is(Tok::LBrace)) skip_to_class_body();
     if (usize e = is(Tok::LBrace) ? closer(pos_) : pos_; toks_[e].kind != Tok::Eof) skip_to(e);
     else skip_to(e - 1);
     for (;;) {
@@ -7103,12 +7117,22 @@ void Parser::add_section(Var* g, u32 s) {
     prog_.section_vars.push_back({g, s - 1});
 }
 bool Parser::weak_attr_ahead() const {
-    for (const LexResult::AttrRec& r : lx_.attrs)
-        if ((r.fn & FnAttr::Weak) && r.at > pos_
-            && none_of(toks_.begin() + pos_, toks_.begin() + r.at,
-                                    [&](const Token& t) { return t.kind == Tok::Ident && t.sym == sym_tu_end_; }))
-            return true;
-    return false;
+    if (weak_attrs_seen_ != lx_.attrs.size()) {
+        weak_attrs_seen_ = lx_.attrs.size();
+        weak_attr_at_.clear();
+        for (const LexResult::AttrRec& r : lx_.attrs)
+            if (r.fn & FnAttr::Weak) weak_attr_at_.push_back(r.at);
+        std::ranges::sort(weak_attr_at_);
+    }
+    auto next = std::ranges::upper_bound(weak_attr_at_, usize(pos_));
+    if (next == weak_attr_at_.end()) return false;
+    if (unit_end_of_ != tu_count_ + 1 || unit_end_at_ < pos_) {
+        unit_end_of_ = tu_count_ + 1;
+        unit_end_at_ = pos_;
+        while (unit_end_at_ < toks_.size() && !(toks_[unit_end_at_].kind == Tok::Ident && toks_[unit_end_at_].sym == sym_tu_end_))
+            ++unit_end_at_;
+    }
+    return *next <= unit_end_at_;
 }
 
 static void clear_initializer(Var* g) {

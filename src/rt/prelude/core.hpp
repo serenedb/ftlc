@@ -32,6 +32,7 @@ struct initializer_list {
   const T* begin() const { return b; }
   const T* end() const { return b + n; }
   unsigned long size() const { return n; }
+  constexpr bool empty() const noexcept { return n == 0; }
 };
 [[ftl::hooks(lib_max = max, lib_min = min)]];
 template <class T, class... C> constexpr const T& max(const T& a, const T& b, C... c) {

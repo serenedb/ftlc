@@ -8,6 +8,7 @@ namespace Ftl {
 Program Parser::run() {
     if (has_exc_) init_exceptions();
     install_diag_context();
+    more_units_ = tu_main_lines_ != nullptr;
     while (peek().kind != Tok::Eof) {
         if (tu_main_lines_) {
             if (peek().kind == Tok::Ident && peek().sym == sym_tu_end_) {
@@ -28,6 +29,7 @@ Program Parser::run() {
         if (recoverable()) guarded_top_level();
         else top_level();
     }
+    more_units_ = false;
     lib_prefix_ = false;
     if (debug_env().demand_all && lx_.lib_load) [[unlikely]] {
         Vec<u32> keys;
@@ -1526,9 +1528,23 @@ u32 Parser::read_of_line(u32 line) const {
     return it == lr.begin() ? 0 : std::prev(it)->second;
 }
 
+bool Parser::ReadIndex::contains(const Vec<u32>& reads, u32 id, u32 unit) {
+    if (current != &reads) {
+        current = &reads;
+        if (!reads.empty() && reads.back() >= last_unit.size()) last_unit.resize(usize(reads.back()) + 1);
+        for (u32 r : reads) last_unit[r] = unit;
+    }
+    return id < last_unit.size() && last_unit[id] == unit;
+}
+
 bool Parser::reads_have(const Vec<u32>& reads, u32 read) const {
-    if (read < diag_foreign_base) [[likely]]
+    if (read < diag_foreign_base) [[likely]] {
+        if (parse_setup.exact_reads && tu_count_ < parse_setup.exact_reads->size() && &reads == &(*parse_setup.exact_reads)[tu_count_])
+            return exact_index_.contains(reads, read, u32(tu_count_ + 1));
+        if (parse_setup.unit_reads && tu_count_ < parse_setup.unit_reads->size() && &reads == &(*parse_setup.unit_reads)[tu_count_])
+            return unit_index_.contains(reads, read, u32(tu_count_ + 1));
         return std::ranges::binary_search(reads, read);
+    }
     const auto& fr = *parse_setup.foreign_reads;
     u32 first = 0;
     for (const auto& [b, at] : fr)
@@ -1540,15 +1556,20 @@ bool Parser::reads_have(const Vec<u32>& reads, u32 read) const {
 }
 
 bool Parser::read_reached(u32 read, bool exact) const {
-    if (!parse_setup.read_after || read >= diag_foreign_base || tu_count_ >= parse_setup.read_after->size()) return true;
+    usize after = read_position(read, exact);
+    if (after && after != SIZE_MAX) view_late_ = true;
+    return !after || pos_ > after;
+}
+
+usize Parser::read_position(u32 read, bool exact) const {
+    if (!parse_setup.read_after || read >= diag_foreign_base || tu_count_ >= parse_setup.read_after->size()) return 0;
     const Vec<u32>& reads = (*parse_setup.exact_reads)[tu_count_];
     const Vec<u32>& after = (*parse_setup.read_after)[tu_count_];
     auto it = std::ranges::lower_bound(reads, read);
     bool here = it != reads.end() && *it == read;
-    if (!here && exact) return false;
+    if (!here && exact) return SIZE_MAX;
     u32 line = here ? after[usize(it - reads.begin())] : 0;
-    if (!line) return true;
-    view_late_ = true;
+    if (!line) return 0;
     if (read_line_unit_ != tu_count_) {
         read_line_unit_ = tu_count_;
         read_line_at_.clear();
@@ -1559,7 +1580,7 @@ bool Parser::read_reached(u32 read, bool exact) const {
             if (auto at = read_line_at_.find(toks_[i].line); at != read_line_at_.end()) at->second = i;
         }
     }
-    return pos_ > read_line_at_[line];
+    return read_line_at_[line];
 }
 
 bool Parser::unseen_exact(const void* p) const {
@@ -1674,27 +1695,41 @@ void Parser::end_translation_unit() {
         }
     };
     make_virtuals(unit_member_defs_ ? 0 : poly_unit_start_);
-    for (bool more = true; more;) {
-        more = false;
-        usize queued = lazy_queue_.size();
-        for (; statics_unit_start_ < static_objs_.size(); ++statics_unit_start_)
-            if (Func* d = full_dtor(static_objs_[statics_unit_start_].obj->ty->elem())) use(d);
-        more = lazy_queue_.size() > queued;
-        for (usize k = fid_unit_start_; k < func_by_id_.size(); ++k)
-            if (Func* f = func_by_id_[k]; !f->body && !f->queued && f->lazy && !f->runtime && f->address_used)
-                f->queued = more = true, lazy_queue_.push_back(f);
-        if (more) drain_lazy(), make_virtuals(poly_unit_start_);
-    }
+    auto finish_referenced = [&] {
+        for (bool more = true; more;) {
+            usize queued = lazy_queue_.size();
+            for (; statics_unit_start_ < static_objs_.size(); ++statics_unit_start_)
+                if (Func* d = full_dtor(static_objs_[statics_unit_start_].obj->ty->elem())) use(d);
+            more = lazy_queue_.size() > queued;
+            for (usize k = fid_unit_start_; k < func_by_id_.size(); ++k)
+                if (Func* f = func_by_id_[k]; !f->body && !f->queued && f->lazy
+                    && (!f->runtime || f->tmpl_inst || (f->cls && f->cls->is_struct() && f->cls->sd->tmpl)))
+                    f->queued = more = true, lazy_queue_.push_back(f);
+            if (more) drain_lazy(), make_virtuals(poly_unit_start_);
+        }
+        finish_unit_callables();
+    };
+    finish_referenced();
+    define_decl_only_instances();
+    finish_referenced();
     fid_unit_start_ = func_by_id_.size();
     poly_unit_start_ = poly_classes_.size();
     unit_member_defs_ = false;
-    define_decl_only_instances();
     if (!contracts_.empty()) check_undefined_contracts();
     finish_noproto_calls(false);
     bool group_end = unit_langs_ ? lang_at(pos_ - 1) != lang_at(pos_) || !lang_at(pos_ - 1) : !cxx();
+    if (group_end && unit_langs_ && lang_at(pos_ - 1)) {
+        Override last_cxx_unit(more_units_, false);
+        drain_lazy();
+        define_decl_only_instances();
+        Override all_seen(program_end_, true);
+        define_decl_only_instances();
+        decl_only_insts_.clear(), decl_only_members_.clear();
+    }
     if (group_end) {
         for (auto& [sym, v] : header_statics_) erase_if(table_[sym], [&](const Entry& e) { return !e.depth && e.p == v; });
         header_statics_.clear();
+        previous_statics_ = 0;
         tu_local_.insert(tu_local_.end(), group_local_.begin(), group_local_.end());
         tu_tags_.insert(tu_tags_.end(), group_tags_.begin(), group_tags_.end());
         group_local_.clear();
@@ -1703,6 +1738,7 @@ void Parser::end_translation_unit() {
     forget_all_lookups();
     unit_usings_end();
     unit_funcs_end();
+    repeated_classes_.clear();
     for (auto& [sym, p] : tu_local_) {
         auto& st = table_[sym];
         for (usize i = st.size(); i-- > 0;)
@@ -1834,7 +1870,8 @@ void Parser::unit_usings_end() {
     erase_if(using_std_at_, own);
     bool any = using_std_ && using_std_at_.empty();
     using_std_ = !using_std_at_.empty();
-    for (NsInfo& n : nss_) {
+    for (u32 ns : unit_using_ns_) {
+        NsInfo& n = nss_[ns];
         if (n.using_std_pos && n.using_std_pos != SIZE_MAX && own(n.using_std_pos)) n.using_std_pos = 0, any = true;
         for (usize i = n.usings.size(); i-- > 0;)
             if (own(n.using_pos[i])) {
@@ -1843,6 +1880,7 @@ void Parser::unit_usings_end() {
                 any = true;
             }
     }
+    unit_using_ns_.clear();
     if (!any) return;
     user_using_pos_.push_back(pos_);
     note_lookup_change();
@@ -1955,8 +1993,13 @@ Func* Parser::unhide_func(u32 name, Type* ty, const ParamCv& pcv) {
 
 void Parser::unit_header_statics() {
     UnorderedMap<Var*, Var*> copies;
+    for (usize i = previous_statics_; i < header_statics_.size(); ++i)
+        for (const Var::Reloc& r : header_statics_[i].second->crelocs())
+            if (r.target && r.target->header_static) r.target->addr_taken = true;
+    previous_statics_ = header_statics_.size();
     for (auto& [sym, v] : header_statics_) {
         if (v->tls_dyn || !v->global || v->header_code_use) continue;
+        if (!v->referenced && !v->addr_taken && v->crelocs().empty()) continue;
         auto& st = table_[sym];
         usize i = st.size();
         while (i > 0 && !(st[i - 1].depth == 0 && st[i - 1].p == v)) --i;
@@ -1968,12 +2011,17 @@ void Parser::unit_header_statics() {
         prog_.globals.push_back(c);
         while (i-- > 0)
             if (st[i].depth == 0 && st[i].p == v) st[i].p = c;
-        copies[v] = c;
+        if (v->addr_taken || !v->crelocs().empty()) copies[v] = c;
         v = c;
     }
-    for (auto& [old, c] : copies)
+    for (auto& [old, c] : copies) {
+        if (c->crelocs().empty()) continue;
         for (Var::Reloc& r : c->relocs())
-            if (auto it = copies.find(r.target); it != copies.end()) r.target = it->second;
+            if (auto it = copies.find(r.target); it != copies.end()) {
+                r.target = it->second;
+                r.target->addr_taken = true;
+            }
+    }
 }
 
 void Parser::c_names() {
@@ -2080,10 +2128,10 @@ bool Parser::link_earlier_unit_instance(Func* f) {
         named.push_back(prog_.funcs[i]);
     if (named.empty()) return false;
     reverse(named);
-    String sig = Types::signature(f), fk = key(f);
+    String sig = Types::signature(f), fk;
     for (Func* g : named)
         if (g != f && g->name == f->name && g->inst_of && g->inst_of != f->inst_of && g->body && !g->runtime
-            && same_type(g->ty, f->ty) && Types::signature(g) == sig && key(g) == fk) {
+            && same_type(g->ty, f->ty) && Types::signature(g) == sig && key(g) == (fk.empty() ? fk = key(f) : fk)) {
             f->link = g;
             f->lazy = nullptr;
             use(g);

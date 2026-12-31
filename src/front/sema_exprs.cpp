@@ -45,13 +45,14 @@ Expr* Parser::int_lit(i64 v, Type* ty, SrcLoc loc) {
 }
 
 Expr* Parser::enum_const_lit(const Entry& e, SrcLoc loc) {
-    if (e.p == &vph_entry || e.p == &vph_dep_entry) return vph_lit(e.value, e.p == &vph_entry ? 1 : 2, loc);
+    if (e.p == &vph_entry || e.p == &vph_dep_entry) return vph_lit(e.value, e.p == &vph_entry ? 1 : 2, int_type, loc);
     Type* t = e.p ? static_cast<Type*>(e.p) : e.value == i32(e.value) ? int_type : long_type;
+    if (t->ntv && t->vph) return vph_lit(e.value, t->vph, t->base, loc);
     return int_lit(e.value, t == enum_open_ && enum_fixed_ ? enum_fixed_ : t, loc);
 }
 
-Expr* Parser::vph_lit(i64 v, u8 vph, SrcLoc loc) {
-    Expr* x = mk(ExprKind::Int, int_type, loc);
+Expr* Parser::vph_lit(i64 v, u8 vph, Type* ty, SrcLoc loc) {
+    Expr* x = mk(ExprKind::Int, ty, loc);
     x->ival = v;
     x->bit_offset = u8(0xF0 | vph);
     return x;

@@ -1,0 +1,2 @@
+-DVALUE=19 -Itests/serenedb tests/serenedb/units/first.c tests/serenedb/units/second.c
+-DVALUE=38 tests/serenedb/units/third.cpp

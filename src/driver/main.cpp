@@ -97,32 +97,36 @@ struct WpArgs {
     bool source_dep_target = false;
 };
 
+Vec<String> response_words(StringView text) {
+    Vec<String> words;
+    String w;
+    bool in_word = false;
+    char quote = 0;
+    for (usize k = 0; k < text.size(); ++k) {
+        char c = text[k];
+        if (c == '\\' && k + 1 < text.size()) {
+            w += text[++k], in_word = true;
+        } else if (quote) {
+            if (c == quote) quote = 0;
+            else w += c;
+        } else if (c == '\'' || c == '"') {
+            quote = c, in_word = true;
+        } else if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v') {
+            if (in_word) words.push_back(std::move(w)), w.clear(), in_word = false;
+        } else {
+            w += c, in_word = true;
+        }
+    }
+    if (in_word) words.push_back(std::move(w));
+    return words;
+}
+
 void response_args(const char* a, Vec<char*>& out, int depth) {
     String text;
     if (a[0] == '@' && a[1] && depth >= 16) Ftl::fatal("too many nested @-files (a loop?): '%s'", a + 1);
     if (a[0] == '@' && a[1]) {
         if (Ftl::read_regular_file(a + 1, text, 0, true)) {
-            Vec<String> words;
-            String w;
-            bool in_word = false;
-            char quote = 0;
-            for (usize k = 0; k < text.size(); ++k) {
-                char c = text[k];
-                if (c == '\\' && k + 1 < text.size()) {
-                    w += text[++k], in_word = true;
-                } else if (quote) {
-                    if (c == quote) quote = 0;
-                    else w += c;
-                } else if (c == '\'' || c == '"') {
-                    quote = c, in_word = true;
-                } else if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v') {
-                    if (in_word) words.push_back(std::move(w)), w.clear(), in_word = false;
-                } else {
-                    w += c, in_word = true;
-                }
-            }
-            if (in_word) words.push_back(std::move(w));
-            for (const String& x : words) response_args(strdup(x.c_str()), out, depth + 1);
+            for (const String& x : response_words(text)) response_args(strdup(x.c_str()), out, depth + 1);
             return;
         }
         if (errno == EISDIR) Ftl::fatal("@-file refers to a directory: '%s'", a + 1);
@@ -411,6 +415,7 @@ constexpr Pair<const char*, const char*> help_topics[] = {
      "-P\twith -E: no line markers\n"
      "-dM\twith -E: print the macros defined at the end\n"
      "-fsyntax-only\tcheck the program, write nothing\n"
+     "<file>.ftlcmd\tbuild groups of sources, one response-file command per line\n"
      "-MD, -MMD\talso write make dependencies (.d), as gcc does\n"
      "-MF -MT -MQ -MP\tthe dependency file's name, targets, phony rules\n"
      "-l<name>, -L<dir>\tlink lib<name>.a, made by ftlc, from <dir>; -lm,\n"
@@ -868,7 +873,7 @@ int main_argc;
 char** main_argv;
 
 bool is_object_path(StringView p) {
-    return p.ends_with(".o") || p.ends_with(".a") || p.ends_with(".obj") || p.ends_with(".lo");
+    return p.ends_with(".o") || p.ends_with(".a") || p.ends_with(".obj") || p.ends_with(".lo") || p.ends_with(".ftlcmd");
 }
 
 Options parse_args(int argc, char** argv) {
@@ -2385,6 +2390,20 @@ void select_members(Vec<Unit>& units) {
 }
 
 void read_objects(const char* path, Vec<Unit>& units, bool runtime = false) {
+    if (StringView(path).ends_with(".ftlcmd")) {
+        lines(read_file(path), [&](StringView line) {
+            Vec<String> words = response_words(line);
+            if (words.empty()) return;
+            char name[] = "ftlc", compile[] = "-c";
+            Vec<char*> args{name, compile};
+            for (String& w : words) args.push_back(w.data());
+            args.push_back(nullptr);
+            Options group = parse_args(int(args.size() - 1), args.data());
+            for (usize k = 0; k < group.inputs.size(); ++k)
+                units.push_back(unit_from_source(group, group.inputs[k], nullptr, k));
+        });
+        return;
+    }
     usize first = units.size();
     String foreign;
     String data = read_file(path);
@@ -3042,6 +3061,7 @@ static void report_missed_tail_calls(const ThinVec<Ftl::IR::MustTail>& list) {
 int compile(Options& opt, Vec<Unit>* units, const char* object) {
     Vec<Unit>* front_units = object && units && units->size() == 1 ? nullptr : units;
     using namespace Ftl;
+    SmallPages small_pages(front_units && front_units->size() > 1);
     Ftl::loop_stats_on = opt.time_phases;
     auto stamp = [timed = opt.time_phases || opt.time_json] { return timed ? Clock::now() : Clock::time_point{}; };
     auto loops = [&opt] { return opt.time_phases ? Ftl::loop_stats() : Ftl::LoopStats{}; };

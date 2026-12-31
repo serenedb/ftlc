@@ -482,7 +482,7 @@ parse_init:
         pos_ = init_at;
         goto parse_init;
     }
-    if (once && ((deduced ? init->ty : vt)->is_struct() || mutable_var)) {
+    if (once) {
         Var* g = early ? early : new_object(deduced ? init->ty : vt);
         g->tls = vds.is_tls && !in_runtime();
         if (vds.is_constinit) constinit_vars_.insert(g);
@@ -799,7 +799,7 @@ void Parser::push_bit_field(StructDef* sd, Field& fl, bool is_const, bool is_vol
     mark_member_name(fl.name);
 }
 
-Func* Parser::make_method(Type* cls, u32 name, Type* fty, Vec<Var*>& params, bool is_static) {
+Func* Parser::make_method(Type* cls, u32 name, Type* fty, Vec<Var*>& params, bool is_static, TemplateDef* instance) {
     if (fty->kind != TypeKind::Func || !fty->base) fatal(peek().loc(), "expected a function declarator");
     if (fty->params.empty() && !is_static && interner().name(name) == "operator&") amp_op_ = true;
     if (is_static && (fty->fn_const || fty->fn_vol || fty->mref) && !in_runtime())
@@ -812,6 +812,8 @@ Func* Parser::make_method(Type* cls, u32 name, Type* fty, Vec<Var*>& params, boo
     }
     add_sret_param(fty, params);
     Func* f = arena().make<Func>();
+    f->tmpl_inst = instance != nullptr;
+    f->inst_of = instance;
     f->set_pack_syms(packs_of(fty));
     MethodPrefix& mp = method_prefixes_[cls->sd];
     if (!mp.set || mp.name != cls->sd->name || mp.ns != cls->sd->ns) {
@@ -5419,25 +5421,24 @@ Expr* Parser::list_init(Type* cls, Expr* obj, Expr* list, SrcLoc loc, InitKind k
                 return false;
         return none_of(t->sd->member_templates, [](TemplateDef* d) { return d->is_ctor; });
     };
-    auto lvalue_of = [](const Expr* a) {
-        Type* r = Types::ref(a->ty);
-        if (a->kind == ExprKind::Str) r->pcv |= Type::cv_const;
-        return r;
+    auto elem_source = [&](Expr* a) {
+        if (a->kind == ExprKind::Str) return ref_cv(a->ty, Type::cv_const);
+        return is_rvalue(a) ? a->ty : ref_cv(a->ty, arg_obj_cv(a));
     };
     auto elems_fit = [&](Type* p, int* worst) {
         bool viable = true;
         if (Type* et = p->sd->bindings.at(0).second.ty; !et->is_struct() || et->sd)
             for (Expr* a : list->args()) {
                 viable = viable
+                    && !(et->kind == TypeKind::Array && a->kind != ExprKind::InitList && a->kind != ExprKind::Str)
                     && !(a->ty && a->ty->is_struct() && a->ty->sd && a->kind != ExprKind::InitList
                          && !(et->is_struct() && et->sd == a->ty->sd) && !is_init_list(a->ty)
-                         && !probe_convertible(a->ty, et))
+                         && !probe_convertible(elem_source(a), et))
                     && !simple_elem_mismatch(a, et) && !scalar_elem_mismatch(a, et)
                     && !(a->kind == ExprKind::InitList && a->args().empty() && no_default(et))
-                    && !(a->ty && (a->ty->is_arith() || a->ty->kind == TypeKind::Ptr) && a->kind != ExprKind::InitList && a->kind != ExprKind::Desig
-                         && et->is_class() && !probe_convertible(a->ty, et))
-                    && !(a->ty && a->ty->kind == TypeKind::Array && a->kind != ExprKind::InitList && et->is_class()
-                         && !probe_convertible(a->is_lvalue() || a->kind == ExprKind::Str ? lvalue_of(a) : a->ty, et))
+                    && !(a->ty && (a->ty->is_arith() || a->ty->kind == TypeKind::Ptr || a->ty->kind == TypeKind::Array)
+                         && a->kind != ExprKind::InitList && a->kind != ExprKind::Desig && et->is_class()
+                         && !probe_convertible(elem_source(a), et))
                     && !(a->kind == ExprKind::InitList && et->is_class() && et->sd && !is_init_list(et)
                          && !has_user_ctor(et) && !et->sd->polymorphic && !list_fits_aggregate(a, et))
                     && !(a->kind == ExprKind::InitList && et->is_struct() && et->sd && (et->sd->user_class || lib_tmpl(et, "pair"))
@@ -8691,6 +8692,9 @@ void Parser::finish_polymorphism() {
     bool same = epoch == polished_epoch_;
     bool all = ids_classes_ != poly_classes_.size() || ids_subs_ != sub_ids_.size();
     bool subs = ids_subs_ != sub_ids_.size();
+    if (same && !all && dispatch_checked_ == dispatch_order_.size() && (!dyn_typeid_ || dyn_typeid_->body)
+        && ids_built_.size() == dynamic_cast_offsets_.size() + ddel_funcs_.size() + mdel_funcs_.size() + dsize_funcs_.size())
+        return;
     ids_classes_ = poly_classes_.size(), ids_subs_ = sub_ids_.size();
     Vec<Type*> fam;
     auto family = [&](Func* f, Type* t) -> Vec<Type*>* {

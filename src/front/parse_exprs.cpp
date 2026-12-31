@@ -2740,7 +2740,7 @@ Expr* Parser::finish_lambda_template_call(Expr* e, const Vec<TArg>& given, Vec<E
     Vec<Expr*> full{e};
     Func* f = instantiate_generic_lambda(e->ty, args, loc, &given, e);
     full.insert(full.end(), args.begin(), args.end());
-    return call_func(f, std::move(full), loc);
+    return call_func(f, std::move(full), loc, true);
 }
 
 Expr* Parser::finish_member(Expr* e, u32 name, const MemberSyntax& syntax, MemberNext& then) {
